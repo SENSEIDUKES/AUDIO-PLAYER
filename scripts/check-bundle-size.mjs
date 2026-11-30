@@ -8,8 +8,10 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const bundleLimits = {
     // Reader policies, note and loudness measurement brought the measured ESM to 603 KiB;
     // SEIHouse's official icon set (skins/seihouse-icons.tsx) adds ~6 KiB. Keep ~10 KiB of
-    // explicit headroom; the CJS budget remains unchanged.
-    "dist/index.js": 620 * 1024,
+    // explicit headroom; the CJS budget remains unchanged. The hybrid backend (streaming
+    // element through Web Audio) and pitch-preserving Web Audio speed took it from 609 KiB
+    // to 625 KiB (the time stretch itself is a lazy chunk); headroom stays ~10 KiB.
+    "dist/index.js": 635 * 1024,
     "dist/index.cjs": 500 * 1024,
 }
 

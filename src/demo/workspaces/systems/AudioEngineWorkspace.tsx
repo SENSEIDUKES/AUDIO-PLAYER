@@ -26,11 +26,21 @@ import type { LogLine } from "../../workshop/ui"
 import { SessionEventFeed, SessionReadout, useTicker } from "../shared/session"
 import { TestControls } from "../shared/TestControls"
 
-/* The engine underneath every face (useAudioPlayer) on either backend. The
+/* The engine underneath every face (useAudioPlayer) on any backend. The
    session exposes the whole engine API, so this workspace drives it directly:
    speed, fades, volume, retry, unload, and the backend's own report. */
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2, 4] as const
+
+const BACKEND_LABELS: Record<AudioBackendKind, string> = {
+    hybrid: "Automatic",
+    html5: "HTML5",
+    webaudio: "Web Audio",
+}
+
+function toBackendKind(value: string): AudioBackendKind {
+    return value === "html5" || value === "webaudio" ? value : "hybrid"
+}
 
 function EngineControls({ append }: { append: (text: string, tone?: LogLine["tone"]) => void }) {
     const s = useAudioSession()
@@ -105,6 +115,8 @@ function EngineControls({ append }: { append: (text: string, tone?: LogLine["ton
                 label="Backend"
                 rows={[
                     ["Requested → active", `${info.requested} → ${info.active}`],
+                    ["Routed through Web Audio", info.capabilities.reliableVolume ? "yes" : "no"],
+                    ["Natural pitch at speed", info.capabilities.preservesPitch ? "yes" : "no"],
                     [
                         "Fell back",
                         info.didFallback ? `yes (${info.fallbackReason ?? "unknown"})` : "no",
@@ -261,18 +273,18 @@ function SpatialPanel({ append }: { append: (text: string, tone?: LogLine["tone"
                 }}
             />
             <Note tone="placeholder">
-                Spatial audio is implemented on the Web Audio backend only. No player face or
-                session exposes it yet, so this panel talks to the backend directly.
+                Spatial audio runs on the Web Audio and hybrid backends. No player face or session
+                exposes it yet, so this panel talks to a Web Audio backend directly.
             </Note>
         </>
     )
 }
 
 export function AudioEngineWorkspace() {
-    const [backend, setBackend] = useWorkspaceParam("backend", "html5")
+    const [backend, setBackend] = useWorkspaceParam("backend", "hybrid")
     const [trackSetParam, setTrackSet] = useWorkspaceParam("tracks", "sample")
     const trackSetId = isTrackSetId(trackSetParam) ? trackSetParam : "sample"
-    const backendKind: AudioBackendKind = backend === "webaudio" ? "webaudio" : "html5"
+    const backendKind = toBackendKind(backend)
     const { lines, append, clear } = useEventLog()
 
     return (
@@ -287,16 +299,16 @@ export function AudioEngineWorkspace() {
                     <>
                         <div className="wk-stage-card">
                             <p className="wk-stage-card__title">
-                                Transport · {backendKind === "webaudio" ? "Web Audio" : "HTML5"}{" "}
-                                backend
+                                Transport · {BACKEND_LABELS[backendKind]} backend
                             </p>
                             <TestControls />
                         </div>
                         <Note>
-                            HTML5 streams progressively. Web Audio downloads and decodes the whole
-                            file first for sample-accurate timing and reliable volume (including iOS
-                            Safari), so it needs audio the browser may decode across sites. The
-                            broken track exercises each backend's error path.
+                            Automatic is the default and needs no setup: it streams like HTML5, and
+                            on iPhone routes through Web Audio so volume, fades and the silent
+                            switch work. Hosts that refuse Web Audio still play. HTML5 and Web Audio
+                            are here for comparison only. The broken track exercises each error
+                            path.
                         </Note>
                         <Panel title="Session">
                             <SessionReadout />
@@ -323,6 +335,7 @@ export function AudioEngineWorkspace() {
                                 label="Playback backend"
                                 value={backendKind}
                                 options={[
+                                    { value: "hybrid", label: "Automatic" },
                                     { value: "html5", label: "HTML5 audio" },
                                     { value: "webaudio", label: "Web Audio" },
                                 ]}

@@ -1,10 +1,14 @@
 # SEIHouse Audio Player Backend Guide
 
-The audio player abstracts playback behind a backend interface. The default
-backend is HTML5 Audio — with no configuration the player behaves exactly as it
-always has. An optional Web Audio API backend is available for use cases that
-need sample-accurate timing or reliable programmatic volume (DJ-style apps,
-gapless-critical playback).
+**You do not need to choose a backend.** Leave `audioBackend` unset and the
+automatic default (`"hybrid"`) picks per device: on desktop browsers it is the
+plain streaming `<audio>` element, exactly as before; on iPhone it routes that
+element through Web Audio so the volume slider, fades and the silent switch
+work. Hosts with or without CORS headers both play. Nothing to configure.
+
+Two other backends exist for special cases: `"html5"` (the plain element, no
+Web Audio ever) and `"webaudio"` (decodes the whole file into memory for
+sample-accurate timing — short clips, DJ-style apps).
 
 The backend system is intentionally additive:
 
@@ -18,25 +22,59 @@ The backend system is intentionally additive:
 
 ## Choosing a backend
 
-| | `"html5"` (default) | `"webaudio"` |
-| --- | --- | --- |
-| Playback starts | While downloading (streaming) | After full download + decode |
-| Timing | Element-driven (ms-level jitter) | Sample-accurate scheduling |
-| Volume / fades | Ignored on iOS Safari | GainNode — works everywhere |
-| Track changes | HTTP cache warm via `preload` | Decode-ahead cache (near-instant) |
-| Buffered ranges | Progressive multi-segment | All-or-nothing after decode |
-| CORS | Not required | **Required** on remote audio |
-| Memory | Small | Decoded PCM (~10 MB per stereo minute) |
+| | `"hybrid"` (default) | `"html5"` | `"webaudio"` |
+| --- | --- | --- | --- |
+| Playback starts | While downloading (streaming) | While downloading (streaming) | After full download + decode |
+| Timing | Element-driven | Element-driven (ms-level jitter) | Sample-accurate scheduling |
+| Volume / fades on iPhone | Work (Web Audio gain) | Ignored | Work (GainNode) |
+| iPhone silent switch | Plays | Plays | Plays (`"playback"` session) |
+| Speed (0.5×–4×) | Natural pitch | Natural pitch | Natural pitch after a short stretch |
+| Stereo / 3D position | Yes | No | Yes |
+| Automix crossfades | Yes (not on iOS) | Yes (not on iOS) | No |
+| Track changes | HTTP cache warm via `preload` | HTTP cache warm via `preload` | Decode-ahead cache (near-instant) |
+| Buffered ranges | Progressive multi-segment | Progressive multi-segment | All-or-nothing after decode |
+| CORS | Not required (used on iOS when allowed) | Not required | **Required** on remote audio |
+| Memory | Small | Small | Decoded PCM (~10 MB per stereo minute) |
 
-Use `"html5"` for long tracks, podcasts, and anything streamed. Use
-`"webaudio"` for short-to-mid music tracks where precise timing, tight track
-changes, or working volume on iOS matter more than time-to-first-sound.
+---
+
+## Automatic (hybrid) specifics
+
+The default backend is the HTML5 backend plus, where needed, a Web Audio graph on
+the same element: `element → MediaElementAudioSourceNode → [PannerNode] → [StereoPanner] → GainNode`.
+
+- **When it routes.** Only where it adds something: browsers that ignore element
+  volume (iOS Safari), or once stereo/3D controls are used. Elsewhere it never
+  requests CORS and never touches Web Audio — it is the HTML5 backend.
+- **CORS.** While routing is wanted, each load asks for CORS. The element is
+  routed once a CORS load has succeeded and playback starts. A host that refuses
+  CORS still plays: before routing, the same element replays the source without
+  CORS; after routing (a routed element can never play non-CORS audio audibly),
+  the source moves to a fresh element unlocked during an earlier tap, and the
+  engine's `audioRef` points at it. That track plays like HTML5; the next one asks
+  for CORS again. Only a source that fails without CORS too reports an error.
+- **No Web Audio.** It stays the HTML5 backend, with `getInfo().fallbackReason`
+  saying why.
+- **Volume.** Where browsers honor element volume (desktop), the level stays on
+  the element, which also feeds the graph, so Automix crossfades keep working.
+  Where they ignore it (iOS Safari), the level moves to the gain node. Mute
+  always uses the gain node while routed. `getVolume()` reports the stored level,
+  so the engine does not flag `volumeUnsupported`.
+- **Silent switch.** Before its AudioContext exists the backend sets Safari's
+  Audio Session to `"playback"`, so an iPhone on silent still plays. It never
+  switches the session under a context that is already running.
+- **Autoplay.** The context resumes inside `play()`. If it stays suspended, a
+  routed element would play silence, so `play()` pauses and rejects with
+  `NotAllowedError`, raising the normal tap-to-play affordance.
+- **3D.** Stereo panning is always available once routed. The 3D panner joins the
+  chain the first time a 3D property is set, so music is not colored by an HRTF
+  panner at the origin.
 
 ---
 
 ## Enabling the Web Audio backend
 
-Both entry points accept the `audioBackend` option (default `"html5"`):
+Both entry points accept the `audioBackend` option (default `"hybrid"`, automatic). Only set it for a special case:
 
 ```tsx
 <AudioSessionProvider initialQueue={tracks} audioBackend="webaudio">
@@ -82,6 +120,7 @@ const info = engine.getBackendInfo()
 //     requiresCors: true,
 //     progressiveBuffered: false,
 //     stereoPanning: true,     // actual StereoPannerNode support
+//     preservesPitch: true,    // speed changes keep natural pitch
 //   },
 // }
 ```
@@ -159,6 +198,21 @@ context inside `play()`; when the browser refuses (no gesture), the engine
 raises the same `autoplayBlocked` affordance the HTML5 path uses, so the UI
 "tap to play" recovery is identical.
 
+### Speed and pitch
+
+`AudioBufferSourceNode.playbackRate` is varispeed: on its own, 1.5× would raise
+a narrator's pitch. When the rate is not 1×, the backend starts varispeed and
+builds a pitch-preserving copy (WSOLA time stretch) in short background slices.
+When it is ready, it swaps the source at the same position, as silently as a
+seek. Copies are kept per rate for the active buffer and skipped when they would
+exceed the decoded-memory policy (playback then stays varispeed).
+
+### iPhone silent switch
+
+Plain Web Audio is muted by the iPhone ring/silent switch. Before creating its
+context the backend sets Safari's Audio Session to `"playback"` (restored on
+destroy) so playback is audible on silent, like a media element.
+
 ### Volume on iOS
 
 iOS Safari ignores programmatic volume on media elements, so the HTML5 path
@@ -225,15 +279,15 @@ semantics:
 - `getInfo()` / `destroy()` — `destroy()` must be idempotent and revivable
   (React StrictMode remounts reuse the instance)
 
-`HTML5AudioBackend` and `WebAudioBackend` are exported as reference
-implementations.
+`HTML5AudioBackend`, `HybridAudioBackend` and `WebAudioBackend` are exported as
+reference implementations.
 
 ---
 
 ## Demo
 
 The Workshop's **Audio Engine & Backends** workspace (`npm run dev`, then open
-`?workspace=audio-engine`) runs the same session on either backend with a
+`?workspace=audio-engine`) runs the same session on any backend with a
 switch, plus a live `getBackendInfo()` readout. Its default playlist includes a
 broken URL to exercise each backend's error path. To test the fallback warning,
 stub the API in devtools before reload:

@@ -173,15 +173,15 @@ describe("audio download admission", () => {
     })
 
     it("prefers streaming for long, unknown and oversized assets", () => {
-        expect(recommendAudioBackend({})).toBe("html5")
-        expect(recommendAudioBackend({ durationSeconds: 120 })).toBe("html5")
+        expect(recommendAudioBackend({})).toBe("hybrid")
+        expect(recommendAudioBackend({ durationSeconds: 120 })).toBe("hybrid")
         expect(recommendAudioBackend({ durationSeconds: 10 })).toBe("webaudio")
         expect(
             recommendAudioBackend({
                 durationSeconds: 10,
                 decodedBytes: getAudioResourcePolicy().maxDecodedBytes + 1,
             })
-        ).toBe("html5")
+        ).toBe("hybrid")
         expect(() => configureAudioResources({ maxConcurrentLoads: 0 })).toThrow(RangeError)
     })
 })

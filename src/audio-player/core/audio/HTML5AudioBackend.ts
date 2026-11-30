@@ -18,7 +18,13 @@ export const HTML5_CAPABILITIES = {
     requiresCors: false,
     progressiveBuffered: true,
     stereoPanning: false,
+    preservesPitch: true,
 } as const
+
+type PitchPreservingElement = HTMLAudioElement & {
+    webkitPreservesPitch?: boolean
+    mozPreservesPitch?: boolean
+}
 
 /**
  * Thin pass-through over the host-rendered `<audio>` element. Every call reads
@@ -30,13 +36,13 @@ export const HTML5_CAPABILITIES = {
 export class HTML5AudioBackend implements AudioBackend {
     readonly kind: AudioBackendKind = "html5"
 
-    private audioRef: RefObject<HTMLAudioElement | null>
+    protected audioRef: RefObject<HTMLAudioElement | null>
     private preloadAudio: HTMLAudioElement | null = null
-    private info: AudioBackendInfo
+    protected info: AudioBackendInfo
     private rate = DEFAULT_PLAYBACK_RATE
-    private outputGain = 1
-    private volume = 1
-    private muted = false
+    protected outputGain = 1
+    protected volume = 1
+    protected muted = false
 
     constructor(audioRef: RefObject<HTMLAudioElement | null>, info?: AudioBackendInfo) {
         this.audioRef = audioRef
@@ -48,7 +54,7 @@ export class HTML5AudioBackend implements AudioBackend {
         }
     }
 
-    private get audio(): HTMLAudioElement | null {
+    protected get audio(): HTMLAudioElement | null {
         return this.audioRef.current
     }
 
@@ -60,6 +66,17 @@ export class HTML5AudioBackend implements AudioBackend {
             audio.playbackRate = this.rate
         } catch (error) {
             console.warn("[HTML5AudioBackend] Failed to apply playbackRate:", error)
+        }
+        // Browsers default to natural pitch; set it explicitly (with the
+        // prefixed names older WebKit/Gecko read) so 1.5x narration never
+        // sounds like a chipmunk.
+        const element = audio as PitchPreservingElement
+        try {
+            if (element.preservesPitch === false) element.preservesPitch = true
+            if (element.webkitPreservesPitch === false) element.webkitPreservesPitch = true
+            if (element.mozPreservesPitch === false) element.mozPreservesPitch = true
+        } catch {
+            // Read-only in some embedded webviews; their default is natural pitch.
         }
     }
 

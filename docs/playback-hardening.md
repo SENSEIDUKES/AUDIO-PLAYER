@@ -133,9 +133,9 @@ including missing or inaccurate Content-Length headers. PCM/float WAV headers
 provide a decoded-size estimate before calling the native decoder, accounting
 for resampling. All decoded buffers are checked before cache insertion and
 backend adoption. Oversize assets produce `src-not-supported`; use HTML5 for
-those sources. Existing HTML5 playback remains the default. For host metadata,
+the default streaming backend for those sources. For host metadata,
 `recommendAudioBackend({ durationSeconds, encodedBytes, decodedBytes })` selects
-HTML5 for unknown duration, durations over 45 seconds, or known over-budget size.
+the streaming `"hybrid"` default for unknown duration, durations over 45 seconds, or known over-budget size.
 Choose before mounting; explicit Web Audio requests do not silently switch
 backend contracts. This follows [MDN's AudioBuffer guidance](https://developer.mozilla.org/en-US/docs/Web/API/AudioBuffer)
 to use media-element sources for longer audio.

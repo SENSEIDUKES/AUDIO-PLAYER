@@ -100,7 +100,7 @@ export function AudioSessionProvider({
     automix: initialAutomix = false,
     trackErrorPolicy = "stop",
     plugins: externalPlugins = EMPTY_PLUGINS,
-    audioBackend = "html5",
+    audioBackend = "hybrid",
     sourceResolver,
     onFallbackSource,
     preloadConfig,
@@ -449,13 +449,16 @@ export function AudioSessionProvider({
             getEventTarget: () => cueEventTarget,
             getPlaybackPosition: () => {
                 const { engine: current } = pluginContextStateRef.current
-                return (
-                    current.getPosition?.() ??
-                    current.audioRef.current?.currentTime ??
-                    current.currentTime
-                )
+                return current.getPosition?.() ?? current.currentTime
             },
-            getAudioElement: () => pluginContextStateRef.current.engine.audioRef.current,
+            // The element stays mounted under Web Audio as the fallback target,
+            // but only an element that is actually playing belongs to plugins.
+            getAudioElement: () => {
+                const { engine: current } = pluginContextStateRef.current
+                return current.getBackendInfo().active === "webaudio"
+                    ? null
+                    : current.audioRef.current
+            },
             getCurrentTrack: () => pluginContextStateRef.current.currentTrack,
             getNextTrack: () => pluginContextStateRef.current.nextTrack,
             getSourceKey: () => pluginContextStateRef.current.sourceKey,
@@ -484,10 +487,10 @@ export function AudioSessionProvider({
 
     const seekByWithPlugins = useCallback(
         (delta: number) => {
-            const base = engine.audioRef.current?.currentTime ?? timeValueRef.current.currentTime
+            const base = engine.getPosition?.() ?? timeValueRef.current.currentTime
             seekWithPlugins(base + delta)
         },
-        [engine.audioRef, seekWithPlugins]
+        [engine.getPosition, seekWithPlugins]
     )
 
     const pluginAwareEngine = useMemo<AudioPlayerEngine>(
@@ -829,10 +832,17 @@ export function AudioSessionProvider({
 
     const pruneAudioCache = useCallback(
         (keepRecent = 0) => {
-            const keepKeys = queue.map((t, i) => queueSourceKey(i, t))
-            sharedAudioBufferCache.prune(keepKeys, keepRecent)
+            // The decoded cache is keyed by audio URL, so keep every URL a
+            // queued track can play: its declared sources and the live one
+            // (which a source resolver may have rewritten).
+            const keepUrls = new Set<string>()
+            for (const track of queue) {
+                for (const source of getTrackSources(track)) keepUrls.add(source.url)
+            }
+            if (engine.currentSrc) keepUrls.add(engine.currentSrc)
+            sharedAudioBufferCache.prune([...keepUrls], keepRecent)
         },
-        [queue]
+        [queue, engine.currentSrc]
     )
 
     const setCacheLimit = useCallback((maxBuffers: number) => {
@@ -989,10 +999,21 @@ export function AudioSessionProvider({
             <AudioSessionCueTargetContext.Provider value={cueEventTarget}>
                 <AudioTimeProviderContext.Provider value>
                     <AudioTimeContext.Provider value={timeValue}>
-                        {/* The single, app-wide audio element. Skins never render their own. */}
-                        {engine.getBackendInfo().active === "html5" && (
-                            <audio ref={engine.audioRef} src={engine.currentSrc || undefined} />
-                        )}
+                        {/*
+                          The single, app-wide audio element. Skins never render their own.
+                          It is always mounted: Web Audio's runtime fallback switches onto it,
+                          so it must exist before the failure. Only a plain HTML5 request lets
+                          React own `src`; Web Audio leaves it empty, and hybrid sets it
+                          itself so CORS is requested before the first byte is fetched.
+                        */}
+                        <audio
+                            ref={engine.audioRef}
+                            src={
+                                engine.getBackendInfo().requested === "html5"
+                                    ? engine.currentSrc || undefined
+                                    : undefined
+                            }
+                        />
                         {children}
                     </AudioTimeContext.Provider>
                 </AudioTimeProviderContext.Provider>

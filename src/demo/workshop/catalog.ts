@@ -209,19 +209,23 @@ export const WORKSHOP_ENTRIES: readonly WorkshopEntry[] = [
         category: "engine",
         title: "Sound engine",
         summary:
-            "The two ways the browser can play audio (standard and Web Audio), plus speed, fades, volume and 3D positioning.",
+            "How the player picks the way the browser plays audio, plus speed, fades, volume and 3D positioning.",
         status: "live",
         working: [
-            "Switch between the standard and Web Audio engines",
-            "Speed from 0.5× to 4×, fades, volume, mute, retry and unload",
+            "Automatic by default: instant streaming with working iPhone volume and fades, no setup",
+            "Compare against the standard and Web Audio engines",
+            "Speed from 0.5× to 4× at natural pitch, fades, volume, mute, retry and unload",
+            "Plays with the iPhone silent switch on",
             "Which engine is actually running, including automatic fallback",
-            "Left/right panning and 3D position (Web Audio only)",
+            "Left/right panning and 3D position",
         ],
-        placeholders: ["3D audio works on the Web Audio engine only, and no face uses it yet."],
+        placeholders: ["No player face exposes 3D positioning yet; this page drives it directly."],
         sources: [
             "src/audio-player/useAudioPlayer.ts",
+            "src/audio-player/core/audio/HybridAudioBackend.ts",
             "src/audio-player/core/audio/HTML5AudioBackend.ts",
             "src/audio-player/core/audio/WebAudioBackend.ts",
+            "src/audio-player/core/audio/timeStretch.ts",
         ],
     },
     {

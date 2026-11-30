@@ -229,11 +229,12 @@ export interface AudioPlayerProps extends AudioPlayerTheme {
      */
     menuCapabilities?: ArcCommandHost["capabilities"]
     /**
-     * Playback backend. `"html5"` (default) streams through an `<audio>`
-     * element; `"webaudio"` decodes the full file for sample-accurate timing
-     * and reliable volume. Falls back to html5 (with a console warning) when
-     * Web Audio is unavailable. Fixed at mount — remount (e.g. via `key`) to
-     * switch.
+     * Playback backend. Leave unset: the `"hybrid"` default picks for you. It
+     * streams through an `<audio>` element and, where element volume is
+     * ignored (iOS), routes it through Web Audio so volume, fades and the
+     * silent switch work; hosts that refuse CORS still play. `"html5"` is the
+     * plain element; `"webaudio"` decodes the full file for sample-accurate
+     * timing (short clips). Fixed at mount — remount (e.g. via `key`) to switch.
      */
     audioBackend?: AudioBackendKind
     /**
@@ -325,7 +326,7 @@ export interface UseAudioPlayerOptions {
      * Autoplay-policy rejections are reported through `autoplayBlocked` instead.
      */
     onTerminalError?: (event: TerminalTrackErrorEvent) => void
-    /** Playback backend. Defaults to `"html5"`. Fixed at mount. */
+    /** Playback backend. Leave unset for the automatic `"hybrid"` default. Fixed at mount. */
     audioBackend?: AudioBackendKind
 }
 
@@ -715,7 +716,11 @@ export interface AudioSessionProviderProps {
     trackErrorPolicy?: TrackErrorPolicy
     /** Optional lifecycle plugins for the shared session. Empty by default. */
     plugins?: readonly AudioPlayerPlugin[]
-    /** Playback backend for the shared session. Defaults to `"html5"`. */
+    /**
+     * Playback backend for the shared session. Leave unset: the automatic
+     * `"hybrid"` default streams, works on iPhone, and handles hosts with or
+     * without CORS. `"webaudio"` is only for short, sample-accurate clips.
+     */
     audioBackend?: AudioBackendKind
     /**
      * Optional asynchronous resolver for offline blobs or expiring private

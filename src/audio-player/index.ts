@@ -25,6 +25,7 @@ export type {
 export { createAudioBackend } from "./core/audio/AudioBackendFactory"
 export { HTML5AudioBackend } from "./core/audio/HTML5AudioBackend"
 export { WebAudioBackend } from "./core/audio/WebAudioBackend"
+export { HybridAudioBackend } from "./core/audio/HybridAudioBackend"
 export { AudioSpriteEngine, createAudioSpriteEngine } from "./core/audio/AudioSpriteEngine"
 export { AutomixPlugin, createAutomixPlugin, AUTOMIX_FADE_MS } from "./plugins/AutomixPlugin"
 export { AutoThemePlugin, createAutoThemePlugin } from "./plugins/AutoThemePlugin"

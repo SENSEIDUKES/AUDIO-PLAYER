@@ -4,6 +4,15 @@ import { trackKey } from "../utils/trackKey"
 import { useOptionalReaderMixer } from "./ReaderMixerContext"
 import type { ReaderMixer, ReaderMixerVoiceOutput } from "./ReaderMixer"
 import { applyAudioSessionType, probeElementVolumeWrites } from "./layerGainGraph"
+import type { AudioBackendInfo } from "../core/audio/AudioBackend"
+
+/** Web Audio sessions, and hybrid sessions while their element is routable. */
+function isWebAudioRouted(backend: AudioBackendInfo): boolean {
+    return (
+        backend.active === "webaudio" ||
+        (backend.active === "hybrid" && backend.capabilities.reliableVolume)
+    )
+}
 
 export interface ReaderMixerVoiceProps {
     /** Defaults to the surrounding ReaderMixerProvider. Connect once per narration session. */
@@ -53,7 +62,7 @@ export function ReaderMixerVoice({
                     current: current.currentTrack ? trackKey(current.currentTrack) : null,
                     failure: current.hasError ? current.errorMessage : null,
                     muted: current.isMuted,
-                    routing: backend.active === "webaudio" ? "web-audio" : "element",
+                    routing: isWebAudioRouted(backend) ? "web-audio" : "element",
                     volumeControl:
                         backend.capabilities.reliableVolume ||
                         (elementVolumeWorks && !current.volumeUnsupported)
@@ -116,7 +125,7 @@ export function ReaderMixerVoice({
         session.isMuted,
         session.volumeUnsupported,
     ])
-    const routed = session.getBackendInfo().active === "webaudio"
+    const routed = isWebAudioRouted(session.getBackendInfo())
     // Held while Voice is routed, not toggled with each play or pause: switching
     // the iOS session under a live context can shift the pitch of all audio.
     useEffect(() => {

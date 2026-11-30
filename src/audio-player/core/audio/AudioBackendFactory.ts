@@ -1,6 +1,7 @@
 import type { RefObject } from "react"
 import type { AudioBackend, AudioBackendInfo, AudioBackendKind } from "./AudioBackend"
 import { HTML5AudioBackend, HTML5_CAPABILITIES } from "./HTML5AudioBackend"
+import { HybridAudioBackend } from "./HybridAudioBackend"
 import { WebAudioBackend, WEBAUDIO_CAPABILITIES } from "./WebAudioBackend"
 import { withRuntimeFallback } from "./runtimeFallback"
 
@@ -52,6 +53,12 @@ export function createAudioBackend(
             )
         }
         return createHTML5Fallback(deps, reason)
+    }
+
+    if (requested === "hybrid") {
+        // Hybrid degrades on its own (to a plain element) when Web Audio or
+        // CORS is unavailable, and reports why through getInfo().
+        return new HybridAudioBackend(deps.audioRef)
     }
 
     return new HTML5AudioBackend(deps.audioRef, {
