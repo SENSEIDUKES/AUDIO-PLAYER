@@ -69,8 +69,8 @@ function sanitizeInitialCurrentTime(value: number | undefined): number | null {
 }
 
 /**
- * Headless audio engine. Owns a playback backend (HTML5 `<audio>` element by
- * default, Web Audio API on request) and is the sole source of truth for
+ * Headless audio engine. Owns a playback backend (the automatic `"hybrid"`
+ * streaming element by default; plain HTML5 or decoded Web Audio on request) and is the sole source of truth for
  * playback state. UI components read state and call actions; they never touch
  * the backend directly.
  *
@@ -100,7 +100,7 @@ export function useAudioPlayer(options: UseAudioPlayerOptions): AudioPlayerEngin
         onEnded,
         onFallbackSource,
         onTerminalError,
-        audioBackend = "html5",
+        audioBackend = "hybrid",
         sourceResolver,
     } = options
 

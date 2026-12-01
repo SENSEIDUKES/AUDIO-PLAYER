@@ -1,7 +1,14 @@
 import type { BufferedRange, DistanceModelType } from "../../types"
 
-/** Available playback backend implementations. */
-export type AudioBackendKind = "html5" | "webaudio"
+/**
+ * Available playback backend implementations.
+ *
+ * - `"html5"`: the `<audio>` element on its own. Streams; iOS ignores volume.
+ * - `"webaudio"`: fetch + decode into memory. Sample-accurate; best for short clips.
+ * - `"hybrid"`: the streaming `<audio>` element routed through Web Audio gain
+ *   and spatial nodes when the host allows CORS, plain element otherwise.
+ */
+export type AudioBackendKind = "html5" | "webaudio" | "hybrid"
 
 /** Default and supported playback-rate bounds shared by every backend. */
 export const DEFAULT_PLAYBACK_RATE = 1
@@ -61,6 +68,11 @@ export interface AudioBackendCapabilities {
     progressiveBuffered: boolean
     /** Dedicated stereo panning is available; check again after the Web Audio graph is created. */
     stereoPanning: boolean
+    /**
+     * Speed changes keep the voice at its natural pitch. Web Audio reaches this
+     * shortly after a speed change, once the time-stretched copy is ready.
+     */
+    preservesPitch: boolean
 }
 
 /** Result of `engine.getBackendInfo()` — which backend ran and why. */
@@ -93,15 +105,15 @@ export interface AudioBackend {
     readonly kind: AudioBackendKind
 
     /**
-     * Whether the backend is ready to receive commands. html5: true once the
-     * JSX `<audio>` ref has mounted. webaudio: always true.
+     * Whether the backend is ready to receive commands. html5/hybrid: true
+     * once the JSX `<audio>` ref has mounted. webaudio: always true.
      */
     isAttached(): boolean
 
     /**
-     * Point the backend at a source URL (or null to clear). html5: no-op —
-     * the host JSX owns the element's `src` attribute. webaudio: arms the URL
-     * for the next `load()`.
+     * Point the backend at a source URL (or null to clear). html5: writes the
+     * element's `src` when it differs. hybrid: also requests CORS first.
+     * webaudio: arms the URL for the next `load()`.
      */
     setSource(src: string | null): void
     /** Mirrors `HTMLMediaElement.load()`: reset and (re)load the current source. */

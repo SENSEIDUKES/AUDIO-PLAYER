@@ -23,7 +23,12 @@ import {
     withAudioLoad,
     type AudioLoadJob,
 } from "./audioResources"
-import { retainAudioContext, type AudioContextLease } from "./sharedAudioContext"
+import { applyAudioSessionType } from "./audioSession"
+import {
+    hasLiveSharedAudioContext,
+    retainAudioContext,
+    type AudioContextLease,
+} from "./sharedAudioContext"
 
 export const WEBAUDIO_CAPABILITIES = {
     streaming: false,
@@ -33,7 +38,15 @@ export const WEBAUDIO_CAPABILITIES = {
     requiresCors: true,
     progressiveBuffered: false,
     stereoPanning: true,
+    preservesPitch: true,
 } as const
+
+/**
+ * Safari Audio Session type held while this backend owns a context. Plain
+ * Web Audio is silenced by the iPhone ring/silent switch; `"playback"` keeps
+ * it audible, matching what listeners expect from a media player.
+ */
+const AUDIO_SESSION_TYPE = "playback"
 
 /** Context failures can switch backend; codec, network and resource errors cannot. */
 export class AudioContextUnavailableError extends Error {
@@ -107,6 +120,10 @@ function getAudioContextCtor(): typeof AudioContext | undefined {
  * - native loop = `source.loop`, which (like the html5 `loop` attribute)
  *   suppresses the `ended` event — repeat-one relies on that.
  * - volume = GainNode, so programmatic volume works on iOS Safari.
+ * - speed keeps the natural pitch: a non-1x rate starts as varispeed, then
+ *   swaps (silently, like a seek) to a time-stretched copy played at 1x.
+ * - the Safari Audio Session is set to "playback" before the context exists,
+ *   so the iPhone silent switch does not mute it.
  *
  * A monotonic `generation` invalidates active-source fetch/decode/play when
  * the source changes — the backend-level mirror of the hook's playbackToken.
@@ -146,6 +163,15 @@ export class WebAudioBackend implements AudioBackend {
     /** In-flight preload decodes, so load() can adopt them instead of re-fetching. */
     private preloadPromises = new Map<string, Promise<AudioBuffer | null>>()
     private listeners = new Map<AudioBackendEvent, Set<() => void>>()
+    private restoreAudioSession: (() => void) | null = null
+    /** Time-stretched copies of the active buffer, by rate. */
+    private stretched = new Map<number, AudioBuffer>()
+    private stretchedFor: AudioBuffer | null = null
+    private stretchJob: { rate: number; abort: AbortController } | null = null
+    /** Rates whose stretch failed for the active buffer; they stay varispeed. */
+    private stretchFailed = new Set<number>()
+    /** Whether the live source plays a stretched copy at 1x. */
+    private sourceStretched = false
 
     // Spatial audio state
     private stereoPan = DEFAULT_SPATIAL.stereo
@@ -184,6 +210,10 @@ export class WebAudioBackend implements AudioBackend {
         if (this.ctx && this.ctx.state !== "closed") return this.ctx
         const Ctor = getAudioContextCtor()
         if (!Ctor) throw namedError("NotSupportedError", "Web Audio API unavailable.")
+        // Choose the session before a context exists: switching it under a
+        // live context can retune iOS hardware and shift every voice's pitch.
+        if (!this.restoreAudioSession && !hasLiveSharedAudioContext())
+            this.restoreAudioSession = applyAudioSessionType(AUDIO_SESSION_TYPE)
         this.contextLease = retainAudioContext(Ctor)
         this.ctx = this.contextLease.context
 
@@ -452,9 +482,11 @@ export class WebAudioBackend implements AudioBackend {
         if (!buffer || !this.gain) return
         this.stopSourceNode(true)
         const source = ctx.createBufferSource()
-        source.buffer = buffer
+        const stretched = this.stretchedCopy(buffer)
+        this.sourceStretched = stretched !== null
+        source.buffer = stretched ?? buffer
         source.loop = this.loopFlag
-        source.playbackRate.value = this.rate
+        source.playbackRate.value = stretched ? 1 : this.rate
         // Connect to panner (first node in chain), not directly to gain
         source.connect(this.panner!)
         const token = (this.sourceToken += 1)
@@ -468,12 +500,77 @@ export class WebAudioBackend implements AudioBackend {
             this.emit("ended")
         }
         const clamped = Math.max(0, Math.min(offset, buffer.duration))
-        source.start(0, clamped)
+        // The stretched copy runs 1/rate as long, so its offset scales too.
+        source.start(0, stretched ? Math.min(clamped / this.rate, stretched.duration) : clamped)
         this.source = source
         void this.contextLease?.setActive(true).catch(() => {})
         this.offset = clamped
         this.startedAtCtxTime = ctx.currentTime
         this.state = "playing"
+        if (!stretched) this.requestStretch(buffer, this.rate)
+    }
+
+    /** The ready time-stretched copy of `buffer` at the current rate, if any. */
+    private stretchedCopy(buffer: AudioBuffer): AudioBuffer | null {
+        if (this.rate === DEFAULT_PLAYBACK_RATE || this.stretchedFor !== buffer) return null
+        return this.stretched.get(this.rate) ?? null
+    }
+
+    /** Forget stretched copies when the active buffer changes or the backend stops. */
+    private resetStretch(): void {
+        this.stretchJob?.abort.abort()
+        this.stretchJob = null
+        this.stretched.clear()
+        this.stretchFailed.clear()
+        this.stretchedFor = null
+        this.sourceStretched = false
+    }
+
+    /**
+     * Build a pitch-preserving copy for `rate` in the background, then swap
+     * the live varispeed source onto it at the same media position.
+     */
+    private requestStretch(buffer: AudioBuffer, rate: number): void {
+        if (rate === DEFAULT_PLAYBACK_RATE) return
+        if (this.stretchedFor !== buffer) {
+            this.resetStretch()
+            this.stretchedFor = buffer
+        }
+        if (this.stretched.has(rate) || this.stretchFailed.has(rate)) return
+        if (this.stretchJob?.rate === rate) return
+        this.stretchJob?.abort.abort()
+        const ctx = this.ctx
+        if (!ctx) return
+        const abort = new AbortController()
+        const job = { rate, abort }
+        this.stretchJob = job
+        // Loaded on first use: only non-1x Web Audio playback needs it.
+        void import("./timeStretch")
+            .then(({ timeStretchBuffer }) =>
+                timeStretchBuffer(ctx, buffer, rate, {
+                    signal: abort.signal,
+                    maxBytes: getAudioResourcePolicy().maxDecodedBytes,
+                })
+            )
+            .catch(() => null)
+            .then((result) => {
+                if (this.stretchJob === job) this.stretchJob = null
+                if (abort.signal.aborted || this.stretchedFor !== buffer) return
+                if (!result) {
+                    this.stretchFailed.add(rate)
+                    return
+                }
+                this.stretched.set(rate, result)
+                // Swap only a live varispeed source still playing this rate.
+                if (
+                    this.state === "playing" &&
+                    this.buffer === buffer &&
+                    this.rate === rate &&
+                    !this.sourceStretched
+                ) {
+                    this.startSource(this.getCurrentTime())
+                }
+            })
     }
 
     /** Resume and await loading, starting a source only while this playback request remains valid. */
@@ -559,6 +656,7 @@ export class WebAudioBackend implements AudioBackend {
         this.stopSourceNode()
         this.srcUrl = next
         this.buffer = null
+        this.resetStretch()
         trackActiveAudioBuffer(this, null)
         this.offset = 0
         this.lastError = null
@@ -573,6 +671,7 @@ export class WebAudioBackend implements AudioBackend {
         this.abortFetch()
         this.stopSourceNode()
         this.buffer = null
+        this.resetStretch()
         trackActiveAudioBuffer(this, null)
         this.offset = 0
         this.lastError = null
@@ -798,6 +897,7 @@ export class WebAudioBackend implements AudioBackend {
         this.releaseBufferCache?.()
         this.releaseBufferCache = null
         this.buffer = null
+        this.resetStretch()
         trackActiveAudioBuffer(this, null)
         this.offset = 0
         this.lastError = null
@@ -824,6 +924,8 @@ export class WebAudioBackend implements AudioBackend {
         this.contextLease?.release()
         this.contextLease = null
         this.ctx = null
+        this.restoreAudioSession?.()
+        this.restoreAudioSession = null
     }
 
     // ===================== SPATIAL AUDIO METHODS =====================
@@ -880,9 +982,16 @@ export class WebAudioBackend implements AudioBackend {
             this.startedAtCtxTime = this.ctx.currentTime
         }
         this.rate = next
-        if (this.source) {
-            this.source.playbackRate.value = next
+        const buffer = this.buffer
+        if (!this.source || !buffer || this.state !== "playing") return
+        if (this.sourceStretched || this.stretchedCopy(buffer)) {
+            // Move between pitch-preserving copies (or back to the original)
+            // at the re-anchored position, as silently as a seek.
+            this.startSource(this.offset)
+            return
         }
+        this.source.playbackRate.value = next
+        this.requestStretch(buffer, next)
     }
 
     getRate(): number {

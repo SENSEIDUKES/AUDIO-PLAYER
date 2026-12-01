@@ -32,7 +32,7 @@ export function getAudioResourcePolicy(): AudioResourcePolicy {
     return { ...policy }
 }
 
-/** Select before mounting the player; unknown or long assets should stream. */
+/** Select before mounting the player; unknown or long assets stream on the automatic (hybrid) default. */
 export function recommendAudioBackend(asset: {
     durationSeconds?: number
     encodedBytes?: number
@@ -43,7 +43,7 @@ export function recommendAudioBackend(asset: {
         asset.durationSeconds! > 45 ||
         (asset.encodedBytes ?? 0) > policy.maxEncodedBytes ||
         (asset.decodedBytes ?? 0) > policy.maxDecodedBytes
-        ? "html5"
+        ? "hybrid"
         : "webaudio"
 }
 

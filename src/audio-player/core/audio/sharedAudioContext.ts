@@ -17,6 +17,11 @@ type SharedContext = {
 
 let shared: SharedContext | null = null
 
+/** Whether a page-wide context is already live (its iOS session must not be switched). */
+export function hasLiveSharedAudioContext(): boolean {
+    return shared !== null && shared.context.state !== "closed"
+}
+
 function synchronize(record: SharedContext, fromActivation = false): Promise<void> {
     const ctx = record.context
     const running = record.active.size > 0
