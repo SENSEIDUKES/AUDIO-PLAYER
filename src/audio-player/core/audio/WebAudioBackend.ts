@@ -29,6 +29,8 @@ import {
     retainAudioContext,
     type AudioContextLease,
 } from "./sharedAudioContext"
+import { rampParam } from "./parameterRamp"
+import { SpatialPanner } from "./SpatialPanner"
 
 export const WEBAUDIO_CAPABILITIES = {
     streaming: false,
@@ -60,6 +62,16 @@ export class AudioContextUnavailableError extends Error {
                 : "unknown failure"
         super(`Web Audio context unavailable: ${message}`)
         this.name = "NotSupportedError"
+    }
+}
+
+type Voice = { source: AudioBufferSourceNode; gain: GainNode }
+
+function stopVoice(source: AudioBufferSourceNode, when = 0): void {
+    try {
+        source.stop(when)
+    } catch {
+        // An outgoing source can finish before its ended event is delivered.
     }
 }
 
@@ -101,7 +113,7 @@ function getAudioContextCtor(): typeof AudioContext | undefined {
 
 /**
  * Web Audio playback backend: fetch + decodeAudioData into an AudioBuffer,
- * played through AudioBufferSourceNode → [PannerNode] → StereoPannerNode → GainNode → destination.
+ * played through a per-source seek fade, output gain and optional spatial processing.
  *
  * Spatial audio features (Howler.js-style API):
  * - Stereo panning via StereoPannerNode (-1 left to 1 right)
@@ -110,7 +122,7 @@ function getAudioContextCtor(): typeof AudioContext | undefined {
  * - Distance modeling (inverse/linear/exponential) with refDistance, maxDistance, rolloffFactor
  * - Cone settings for directional audio (coneInnerAngle, coneOuterAngle, coneOuterGain)
  * - Playback rate control (0.5 to 4.0)
- * - Lite mode: skips 3D PannerNode, uses only StereoPannerNode for mobile/low-power
+ * - Centered playback bypasses the 3D panner in both modes.
  *
  * Synthesizes the media-element events the engine hook expects, so the hook's
  * state machine is identical to the html5 path. Key semantic mappings:
@@ -138,9 +150,14 @@ export class WebAudioBackend implements AudioBackend {
     private ctx: AudioContext | null = null
     private contextLease: AudioContextLease | null = null
     private gain: GainNode | null = null
-    private panner: PannerNode | null = null
+    private spatial: SpatialPanner | null = null
+    private get panner(): PannerNode | null {
+        return this.spatial?.panner ?? null
+    }
     private stereoPanner: StereoPannerNode | null = null
-    private source: AudioBufferSourceNode | null = null
+    private voice: Voice | null = null
+    /** Includes outgoing sources until their scheduled seek fades finish. */
+    private voices = new Set<Voice>()
     private buffer: AudioBuffer | null = null
     private srcUrl: string | null = null
     private state: WebAudioState = "idle"
@@ -154,8 +171,6 @@ export class WebAudioBackend implements AudioBackend {
     private lastError: AudioBackendErrorCode | null = null
     private generation = 0
     private playbackToken = 0
-    /** Invalidates `source.onended` from nodes we stopped on purpose. */
-    private sourceToken = 0
     private loadPromise: Promise<void> | null = null
     private fetchAbort: AbortController | null = null
     private releaseBufferCache: (() => void) | null = null
@@ -208,6 +223,10 @@ export class WebAudioBackend implements AudioBackend {
 
     private createContext(): AudioContext {
         if (this.ctx && this.ctx.state !== "closed") return this.ctx
+        if (this.ctx) {
+            this.stopSourceNode()
+            this.releaseContext()
+        }
         const Ctor = getAudioContextCtor()
         if (!Ctor) throw namedError("NotSupportedError", "Web Audio API unavailable.")
         // Choose the session before a context exists: switching it under a
@@ -217,37 +236,34 @@ export class WebAudioBackend implements AudioBackend {
         this.contextLease = retainAudioContext(Ctor)
         this.ctx = this.contextLease.context
 
-        // Create spatial audio nodes: PannerNode → StereoPannerNode → GainNode
-        this.panner = this.ctx.createPanner()
-        this.panner.panningModel = this.liteMode ? "equalpower" : "HRTF"
-        this.panner.distanceModel = this.distanceModel
-        this.panner.refDistance = this.refDistance
-        this.panner.maxDistance = this.maxDistance
-        this.panner.rolloffFactor = this.rolloffFactor
-        this.panner.coneInnerAngle = this.coneInnerAngle
-        this.panner.coneOuterAngle = this.coneOuterAngle
-        this.panner.coneOuterGain = this.coneOuterGain
-        this.panner.positionX.value = this.position[0]
-        this.panner.positionY.value = this.position[1]
-        this.panner.positionZ.value = this.position[2]
-        this.panner.orientationX.value = this.orientation[0]
-        this.panner.orientationY.value = this.orientation[1]
-        this.panner.orientationZ.value = this.orientation[2]
-
         this.gain = this.ctx.createGain()
         this.gain.gain.value = this.muted ? 0 : this.volume * this.outputGain
-
         if (typeof this.ctx.createStereoPanner === "function") {
             this.stereoPanner = this.ctx.createStereoPanner()
             this.stereoPanner.pan.value = this.stereoPan
-            this.panner.connect(this.stereoPanner)
-            this.stereoPanner.connect(this.gain)
-        } else {
-            this.panner.connect(this.gain)
+            this.stereoPanner.connect(this.ctx.destination)
         }
-        this.gain.connect(this.ctx.destination)
-
+        this.spatial = new SpatialPanner(
+            this.ctx,
+            this.gain,
+            this.stereoPanner ?? this.ctx.destination
+        )
+        this.spatial.setPosition(this.position, this.configurePanner)
         return this.ctx
+    }
+
+    private configurePanner = (panner: PannerNode): void => {
+        panner.panningModel = this.liteMode ? "equalpower" : "HRTF"
+        panner.distanceModel = this.distanceModel
+        panner.refDistance = this.refDistance
+        panner.maxDistance = this.maxDistance
+        panner.rolloffFactor = this.rolloffFactor
+        panner.coneInnerAngle = this.coneInnerAngle
+        panner.coneOuterAngle = this.coneOuterAngle
+        panner.coneOuterGain = this.coneOuterGain
+        panner.orientationX.value = this.orientation[0]
+        panner.orientationY.value = this.orientation[1]
+        panner.orientationZ.value = this.orientation[2]
     }
 
     private cachePut(url: string, buffer: AudioBuffer): void {
@@ -258,24 +274,17 @@ export class WebAudioBackend implements AudioBackend {
         return sharedAudioBufferCache.get(url)
     }
 
-    /** Stop the current source node without emitting any events. */
-    private stopSourceNode(preserveDemand = false): void {
-        this.sourceToken += 1
-        if (!preserveDemand) void this.contextLease?.setActive(false).catch(() => {})
-        const source = this.source
-        if (!source) return
-        this.source = null
-        source.onended = null
-        try {
-            source.stop()
-        } catch {
-            // Stopping a never-started/already-stopped node throws; ignore.
-        }
-        try {
+    /** Stop both the live source and any outstanding seek tails without emitting events. */
+    private stopSourceNode(): void {
+        this.voice = null
+        for (const { source, gain } of this.voices) {
+            source.onended = null
+            stopVoice(source)
             source.disconnect()
-        } catch {
-            // Already disconnected.
+            gain.disconnect()
         }
+        this.voices.clear()
+        void this.contextLease?.setActive(false).catch(() => {})
     }
 
     private abortFetch(): void {
@@ -480,20 +489,28 @@ export class WebAudioBackend implements AudioBackend {
         const ctx = this.ensureContext()
         const buffer = this.buffer
         if (!buffer || !this.gain) return
-        this.stopSourceNode(true)
         const source = ctx.createBufferSource()
         const stretched = this.stretchedCopy(buffer)
-        this.sourceStretched = stretched !== null
         source.buffer = stretched ?? buffer
         source.loop = this.loopFlag
         source.playbackRate.value = stretched ? 1 : this.rate
-        // Connect to panner (first node in chain), not directly to gain
-        source.connect(this.panner!)
-        const token = (this.sourceToken += 1)
+
+        // Give each buffer its own envelope so scrubbing can overlap two
+        // playheads without touching the user's volume, mute or mixer fade.
+        const gain = ctx.createGain()
+        const voice = { source, gain }
+        if (this.voices.size || offset > 0) {
+            gain.gain.value = 0
+            rampParam(ctx, gain.gain, 1)
+        }
+        source.connect(gain)
+        gain.connect(this.gain)
         source.onended = () => {
-            // Only natural completion reaches here; manual stops bump the token.
-            if (token !== this.sourceToken) return
-            this.source = null
+            if (!this.voices.delete(voice)) return
+            source.disconnect()
+            gain.disconnect()
+            if (this.voice === voice) this.voice = null
+            if (this.voices.size) return
             void this.contextLease?.setActive(false).catch(() => {})
             this.offset = buffer.duration
             this.state = "ended"
@@ -502,7 +519,13 @@ export class WebAudioBackend implements AudioBackend {
         const clamped = Math.max(0, Math.min(offset, buffer.duration))
         // The stretched copy runs 1/rate as long, so its offset scales too.
         source.start(0, stretched ? Math.min(clamped / this.rate, stretched.duration) : clamped)
-        this.source = source
+        if (this.voice) {
+            const end = rampParam(ctx, this.voice.gain.gain, 0)
+            stopVoice(this.voice.source, end)
+        }
+        this.voices.add(voice)
+        this.voice = voice
+        this.sourceStretched = stretched !== null
         void this.contextLease?.setActive(true).catch(() => {})
         this.offset = clamped
         this.startedAtCtxTime = ctx.currentTime
@@ -730,6 +753,7 @@ export class WebAudioBackend implements AudioBackend {
     }
 
     setCurrentTime(seconds: number): void {
+        if (!Number.isFinite(seconds)) return
         const duration = this.buffer?.duration ?? 0
         if (duration <= 0) {
             this.offset = Math.max(0, seconds)
@@ -769,9 +793,7 @@ export class WebAudioBackend implements AudioBackend {
     setVolume(value: number): void {
         if (!Number.isFinite(value)) return
         this.volume = Math.max(0, Math.min(1, value))
-        if (this.gain) {
-            this.gain.gain.value = this.muted ? 0 : this.volume * this.outputGain
-        }
+        this.applyGain()
     }
 
     getVolume(): number {
@@ -785,15 +807,18 @@ export class WebAudioBackend implements AudioBackend {
     /** Silence the gain node without changing the stored level or mixer output gain. */
     setMuted(muted: boolean): void {
         this.muted = muted
-        if (this.gain) {
-            this.gain.gain.value = muted ? 0 : this.volume * this.outputGain
-        }
+        this.applyGain()
     }
 
     /** Apply independent 0–1 mixer gain, including before decoding or creating a gain node. */
     setOutputGain(gain: number): void {
         this.outputGain = Number.isFinite(gain) ? Math.max(0, Math.min(1, gain)) : 0
-        if (this.gain) this.gain.gain.value = this.muted ? 0 : this.volume * this.outputGain
+        this.applyGain()
+    }
+
+    private applyGain(): void {
+        if (this.ctx && this.gain)
+            rampParam(this.ctx, this.gain.gain, this.muted ? 0 : this.volume * this.outputGain)
     }
 
     setLoop(loop: boolean): void {
@@ -805,7 +830,7 @@ export class WebAudioBackend implements AudioBackend {
             this.startedAtCtxTime = this.ctx.currentTime
         }
         this.loopFlag = loop
-        if (this.source) this.source.loop = loop
+        if (this.voice) this.voice.source.loop = loop
     }
 
     getBufferedRanges(): BufferedRange[] {
@@ -911,14 +936,15 @@ export class WebAudioBackend implements AudioBackend {
 
     /** Release partial graphs too when context or node construction fails. */
     private releaseContext(): void {
-        for (const node of [this.panner, this.stereoPanner, this.gain]) {
+        this.spatial?.disconnect()
+        this.spatial = null
+        for (const node of [this.stereoPanner, this.gain]) {
             try {
                 node?.disconnect()
             } catch {
                 // Already disconnected.
             }
         }
-        this.panner = null
         this.stereoPanner = null
         this.gain = null
         this.contextLease?.release()
@@ -932,27 +958,24 @@ export class WebAudioBackend implements AudioBackend {
     // Full Web Audio API implementation with PannerNode + StereoPannerNode
 
     supportsSpatial(): boolean {
-        return true
+        return this.spatial?.supported ?? true
     }
 
     setStereo(pan: number): void {
+        if (!Number.isFinite(pan)) return
         this.stereoPan = Math.max(-1, Math.min(1, pan))
-        if (this.stereoPanner) {
-            this.stereoPanner.pan.value = this.stereoPan
-        }
+        if (this.ctx && this.stereoPanner)
+            rampParam(this.ctx, this.stereoPanner.pan, this.stereoPan)
     }
 
     getStereo(): number {
         return this.stereoPan
     }
 
-    setPos(x: number, y: number, z: number): void {
+    setPos(x: number, y: number, z: number, durationMs = 0): void {
+        if (![x, y, z, durationMs].every(Number.isFinite)) return
         this.position = [x, y, z]
-        if (this.panner) {
-            this.panner.positionX.value = x
-            this.panner.positionY.value = y
-            this.panner.positionZ.value = z
-        }
+        this.spatial?.setPosition(this.position, this.configurePanner, durationMs)
     }
 
     getPos(): [number, number, number] {
@@ -983,14 +1006,14 @@ export class WebAudioBackend implements AudioBackend {
         }
         this.rate = next
         const buffer = this.buffer
-        if (!this.source || !buffer || this.state !== "playing") return
+        if (!this.voice || !buffer || this.state !== "playing") return
         if (this.sourceStretched || this.stretchedCopy(buffer)) {
             // Move between pitch-preserving copies (or back to the original)
             // at the re-anchored position, as silently as a seek.
             this.startSource(this.offset)
             return
         }
-        this.source.playbackRate.value = next
+        this.voice.source.playbackRate.value = next
         this.requestStretch(buffer, next)
     }
 
@@ -1079,43 +1102,7 @@ export class WebAudioBackend implements AudioBackend {
         if (enabled === this.liteMode) return
         this.liteMode = enabled
 
-        // Recreate panner node with new panning model if it exists
-        if (this.panner && this.ctx) {
-            const oldPanner = this.panner
-            const newPanner = this.ctx.createPanner()
-            newPanner.panningModel = enabled ? "equalpower" : "HRTF"
-            newPanner.distanceModel = this.distanceModel
-            newPanner.refDistance = this.refDistance
-            newPanner.maxDistance = this.maxDistance
-            newPanner.rolloffFactor = this.rolloffFactor
-            newPanner.coneInnerAngle = this.coneInnerAngle
-            newPanner.coneOuterAngle = this.coneOuterAngle
-            newPanner.coneOuterGain = this.coneOuterGain
-            newPanner.positionX.value = this.position[0]
-            newPanner.positionY.value = this.position[1]
-            newPanner.positionZ.value = this.position[2]
-            newPanner.orientationX.value = this.orientation[0]
-            newPanner.orientationY.value = this.orientation[1]
-            newPanner.orientationZ.value = this.orientation[2]
-
-            // Reconnect: source → newPanner → (stereoPanner →) gain
-            if (this.source) {
-                try {
-                    this.source.disconnect(oldPanner)
-                } catch {
-                    // Already disconnected.
-                }
-                this.source.connect(newPanner)
-            }
-            try {
-                oldPanner.disconnect()
-            } catch {
-                // Already disconnected.
-            }
-            newPanner.connect(this.stereoPanner ?? this.gain!)
-
-            this.panner = newPanner
-        }
+        if (this.panner) this.panner.panningModel = enabled ? "equalpower" : "HRTF"
     }
 
     isLiteMode(): boolean {

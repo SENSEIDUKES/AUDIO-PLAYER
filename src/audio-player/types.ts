@@ -409,6 +409,13 @@ export interface AudioPlayerEngine {
     volume: number
     /** Current playback rate. Defaults to 1x; supported range is 0.5x-4x. */
     playbackRate: number
+    /** Whether the current route can position the session audio in 3D. */
+    spatialSupported: boolean
+    /** Requested stereo balance, from -1 (left) to 1 (right). */
+    stereo: number
+    /** Target 3D position. The origin bypasses the 3D processor. */
+    pos: readonly [number, number, number]
+    liteMode: boolean
     isMuted: boolean
     isBuffering: boolean
     isSeeking: boolean
@@ -446,6 +453,11 @@ export interface AudioPlayerEngine {
     setOutputGain?: (gain: number) => void
     /** Set playback rate; finite values clamp to 0.5x-4x, others reset to 1x. */
     setPlaybackRate: (rate: number) => void
+    setStereo: (pan: number) => void
+    /** Move the session source. Returns false for invalid values or an unavailable route. */
+    setPos: (x: number, y: number, z: number, durationMs?: number) => boolean
+    /** Use equal-power panning for positioned audio. */
+    setLiteMode: (enabled: boolean) => void
     toggleMute: () => void
     retry: () => void
     /** Imperatively reload + play (used by playlist track changes). */

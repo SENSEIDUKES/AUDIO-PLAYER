@@ -15,12 +15,18 @@ function deferred<T>() {
 }
 
 function installAudioContext() {
+    const param = (value: number) => ({
+        value,
+        cancelScheduledValues: vi.fn(),
+        setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
+    })
     const node = () => ({
-        gain: { value: 1 },
-        pan: { value: 0 },
-        positionX: { value: 0 },
-        positionY: { value: 0 },
-        positionZ: { value: 0 },
+        gain: param(1),
+        pan: param(0),
+        positionX: param(0),
+        positionY: param(0),
+        positionZ: param(0),
         orientationX: { value: 0 },
         orientationY: { value: 0 },
         orientationZ: { value: 0 },
@@ -40,6 +46,7 @@ function installAudioContext() {
             ...node(),
             playbackRate: { value: 1 },
             start,
+            onended: null as (() => void) | null,
             stop: vi.fn(),
         })),
         decodeAudioData: vi.fn(async () => buffer),
@@ -75,7 +82,7 @@ function createBackend() {
     return backend
 }
 
-describe("Web Audio pending playback cancellation", () => {
+describe("Web Audio playback", () => {
     beforeEach(() => {
         sharedAudioBufferCache.clear()
         vi.spyOn(sharedAudioStorageCache, "getArrayBuffer").mockResolvedValue(null)
@@ -87,6 +94,122 @@ describe("Web Audio pending playback cancellation", () => {
         vi.restoreAllMocks()
         vi.unstubAllGlobals()
         sharedAudioBufferCache.clear()
+    })
+
+    it("ramps gain and signed pan from their in-flight values on the audio clock", async () => {
+        const { context, buffer } = installAudioContext()
+        sharedAudioBufferCache.set("pending.mp3", buffer)
+        const backend = createBackend()
+        await backend.play()
+        const gain = context.createGain.mock.results[0].value.gain
+        const pan = context.createStereoPanner.mock.results[0].value.pan
+
+        backend.setVolume(0.4)
+        backend.setStereo(-1)
+        expect(gain.linearRampToValueAtTime).toHaveBeenLastCalledWith(0.4, 0.015)
+        expect(pan.linearRampToValueAtTime).toHaveBeenLastCalledWith(-1, 0.015)
+        context.currentTime = 0.0075
+        backend.setMuted(true)
+        backend.setStereo(0.5)
+        expect(gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.7, 0.0075)
+        expect(pan.linearRampToValueAtTime).toHaveBeenCalledWith(-0.5, 0.0075)
+        expect(gain.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, 0.0225)
+        expect(pan.linearRampToValueAtTime).toHaveBeenLastCalledWith(0.5, 0.0225)
+        context.currentTime = 1
+        backend.setOutputGain(0.5)
+        backend.setMuted(false)
+        expect(gain.linearRampToValueAtTime).toHaveBeenLastCalledWith(0.2, 1.015)
+        expect(backend.getVolume()).toBe(0.4)
+        expect(context.createPanner).not.toHaveBeenCalled()
+    })
+
+    it("crossfades rapid seeks without changing the master gain or reporting stale ends", async () => {
+        const { context, buffer } = installAudioContext()
+        sharedAudioBufferCache.set("pending.mp3", buffer)
+        const backend = createBackend()
+        const ended = vi.fn()
+        backend.addEventListener("ended", ended)
+        await backend.play()
+        backend.setMuted(true)
+        const master = context.createGain.mock.results[0].value.gain
+        const first = context.createBufferSource.mock.results[0].value
+        context.currentTime = 1
+        backend.setCurrentTime(12)
+        const middle = context.createBufferSource.mock.results[1].value
+        const envelope =
+            context.createGain.mock.results[context.createGain.mock.results.length - 1].value.gain
+        expect(first.stop).toHaveBeenCalledWith(1.015)
+        expect(first.disconnect).not.toHaveBeenCalled()
+        expect(envelope.setValueAtTime).toHaveBeenCalledWith(0, 1)
+        expect(envelope.linearRampToValueAtTime).toHaveBeenCalledWith(1, 1.015)
+        expect(middle.start).toHaveBeenLastCalledWith(0, 12)
+        context.currentTime = 1.005
+        backend.setCurrentTime(20)
+        expect(envelope.linearRampToValueAtTime).toHaveBeenLastCalledWith(
+            0,
+            context.currentTime + 0.015
+        )
+        expect(middle.stop).toHaveBeenCalledWith(context.currentTime + 0.015)
+        expect(backend.getCurrentTime()).toBe(20)
+        expect(master.linearRampToValueAtTime).toHaveBeenCalledTimes(1)
+
+        first.onended!()
+        expect(first.disconnect).toHaveBeenCalledOnce()
+        expect(ended).not.toHaveBeenCalled()
+        expect(context.suspend).not.toHaveBeenCalled()
+        const lateEnd = middle.onended!
+        backend.pause()
+        expect(middle.stop).toHaveBeenLastCalledWith(0)
+        expect(middle.disconnect).toHaveBeenCalledOnce()
+        lateEnd()
+        expect(ended).not.toHaveBeenCalled()
+        expect(backend.getCurrentTime()).toBe(20)
+    })
+
+    it("keeps stereo playing if the optional 3D node cannot be allocated", async () => {
+        const { context, buffer } = installAudioContext()
+        context.createPanner.mockImplementation(() => {
+            throw new Error("No panner available")
+        })
+        sharedAudioBufferCache.set("pending.mp3", buffer)
+        const backend = createBackend()
+        await backend.play()
+        backend.setPos(1, 0, -1)
+        expect(backend.supportsSpatial()).toBe(false)
+        expect(backend.getInfo().capabilities.stereoPanning).toBe(true)
+        expect(backend.isPaused()).toBe(false)
+        backend.setStereo(-0.5)
+        expect(
+            context.createStereoPanner.mock.results[0].value.pan.linearRampToValueAtTime
+        ).toHaveBeenLastCalledWith(-0.5, 0.015)
+    })
+
+    it("retires the 3D path after the return fade and cancels retirement on a new pan", async () => {
+        vi.useFakeTimers()
+        try {
+            const { context, buffer } = installAudioContext()
+            sharedAudioBufferCache.set("pending.mp3", buffer)
+            const backend = createBackend()
+            await backend.play()
+            backend.setPos(-1, 0, 2, 500)
+            const panner = context.createPanner.mock.results[0].value
+            expect(panner.positionX.linearRampToValueAtTime).toHaveBeenLastCalledWith(-1, 0.5)
+            context.currentTime = 1
+            backend.setPos(0, 0, 0)
+            expect(panner.disconnect).not.toHaveBeenCalled()
+            context.currentTime = 1.005
+            backend.setPos(2, 0, 0)
+            vi.advanceTimersByTime(25)
+            expect(panner.disconnect).not.toHaveBeenCalled()
+            backend.setPos(0, 0, 0)
+            context.currentTime = 1.025
+            vi.advanceTimersByTime(25)
+            expect(panner.disconnect).toHaveBeenCalledOnce()
+            expect(context.createPanner).toHaveBeenCalledOnce()
+            expect(context.createBufferSource).toHaveBeenCalledOnce()
+        } finally {
+            vi.useRealTimers()
+        }
     })
 
     it.each(["download", "decode"])(

@@ -41,7 +41,7 @@ The backend system is intentionally additive:
 ## Automatic (hybrid) specifics
 
 The default backend is the HTML5 backend plus, where needed, a Web Audio graph on
-the same element: `element → MediaElementAudioSourceNode → [PannerNode] → [StereoPanner] → GainNode`.
+the same element: `element → MediaElementAudioSourceNode → GainNode → [3D position] → [stereo pan]`.
 
 - **When it routes.** Only where it adds something: browsers that ignore element
   volume (iOS Safari), or once stereo/3D controls are used. Elsewhere it never
@@ -66,9 +66,9 @@ the same element: `element → MediaElementAudioSourceNode → [PannerNode] → 
 - **Autoplay.** The context resumes inside `play()`. If it stays suspended, a
   routed element would play silence, so `play()` pauses and rejects with
   `NotAllowedError`, raising the normal tap-to-play affordance.
-- **3D.** Stereo panning is always available once routed. The 3D panner joins the
-  chain the first time a 3D property is set, so music is not colored by an HRTF
-  panner at the origin.
+- **3D.** A nonzero position crossfades into the 3D panner. Returning to
+  `(0, 0, 0)` fades back to stereo and disconnects the panner. Stereo balance
+  works on either path when the browser supplies a stereo panner.
 
 ---
 
@@ -159,14 +159,12 @@ contracts and do not trigger a backend switch. HTML5 autoplay failures remain
 visible to the host. HTML5 fallback loses spatial controls, precise timing,
 decode-ahead, and reliable programmatic volume on volume-locked browsers.
 
-Spatial controls are a supported **advanced host API** through the factory's
-`AudioBackend`, documented with lifecycle examples in the
-[spatial guide](./SPATIAL_AUDIO_GUIDE.md). `supportsSpatial()` reports 3D
-panning; `getInfo().capabilities.stereoPanning` reports dedicated stereo
-panning. Before graph creation the latter probes the constructor prototype;
-after creation it reflects the actual node. Without `StereoPannerNode`, both
-initial and replacement panners connect directly to the gain node. Custom
-backend capability reports must include `stereoPanning` (false if unsupported).
+Use `setStereo`, `setPos` and `setLiteMode` on the session or standalone engine.
+`spatialSupported` reports 3D availability. Dedicated stereo panning uses
+`getBackendInfo().capabilities.stereoPanning`. Before graph creation this probes
+the constructor prototype, then reflects the actual node. The advanced backend
+also provides orientation, distance and cone controls. [Spatial guide](./SPATIAL_AUDIO_GUIDE.md)
+
 
 ---
 

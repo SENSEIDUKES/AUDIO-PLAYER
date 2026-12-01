@@ -64,6 +64,8 @@ function sourceListSignature(sources: readonly TrackSource[]): string {
     return JSON.stringify(sources.map((source) => [source.url, source.type ?? ""]))
 }
 
+const CENTER = [0, 0, 0] as const
+
 function sanitizeInitialCurrentTime(value: number | undefined): number | null {
     return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null
 }
@@ -140,11 +142,9 @@ export function useAudioPlayer(options: UseAudioPlayerOptions): AudioPlayerEngin
     if (backendRef.current === null) {
         backendRef.current = createAudioBackend(audioBackend, { audioRef })
     }
+    const backendInfo = backendRef.current.getInfo()
     const backendChangeWarnedRef = useRef(false)
-    if (
-        backendRef.current.getInfo().requested !== audioBackend &&
-        !backendChangeWarnedRef.current
-    ) {
+    if (backendInfo.requested !== audioBackend && !backendChangeWarnedRef.current) {
         backendChangeWarnedRef.current = true
         console.warn(
             "[AudioPlayer] audioBackend changed after mount; the backend is " +
@@ -224,6 +224,9 @@ export function useAudioPlayer(options: UseAudioPlayerOptions): AudioPlayerEngin
     const [bufferedRanges, setBufferedRanges] = useState<BufferedRange[]>([])
     const [volume, setVolumeState] = useState(1)
     const [playbackRate, setPlaybackRateState] = useState(() => backendRef.current!.getRate())
+    const [stereo, setStereoState] = useState(0)
+    const [pos, setPosState] = useState<readonly [number, number, number]>(CENTER)
+    const [liteMode, setLiteModeState] = useState(false)
     const [isMuted, setIsMuted] = useState(false)
     const [isSeeking, setIsSeekingState] = useState(false)
     const [isBuffering, setIsBuffering] = useState(false)
@@ -688,7 +691,7 @@ export function useAudioPlayer(options: UseAudioPlayerOptions): AudioPlayerEngin
     const seek = useCallback(
         (time: number) => {
             const backend = backendRef.current!
-            if (!backend.isAttached() || !hasAudio) return
+            if (!Number.isFinite(time) || !backend.isAttached() || !hasAudio) return
             // An explicit seek supersedes any still-pending hydration position.
             initialSeekRef.current.time = null
             if (duration <= 0) {
@@ -744,6 +747,32 @@ export function useAudioPlayer(options: UseAudioPlayerOptions): AudioPlayerEngin
                 setIsMuted(false)
             }
         }
+    }, [])
+
+    const setStereo = useCallback((pan: number) => {
+        const backend = backendRef.current!
+        if (!Number.isFinite(pan) || !backend.getInfo().capabilities.stereoPanning) return
+        backend.setStereo(pan)
+        setStereoState(backend.getStereo())
+    }, [])
+
+    const setPos = useCallback((x: number, y: number, z: number, durationMs = 0) => {
+        const backend = backendRef.current!
+        if (!backend.supportsSpatial() || ![x, y, z, durationMs].every(Number.isFinite))
+            return false
+        backend.setPos(x, y, z, durationMs)
+        const next = backend.getPos()
+        setPosState((current) =>
+            current.every((value, axis) => value === next[axis]) ? current : next
+        )
+        return backend.supportsSpatial()
+    }, [])
+
+    const setLiteMode = useCallback((enabled: boolean) => {
+        const backend = backendRef.current!
+        if (!backend.supportsSpatial()) return
+        backend.setLiteMode(enabled)
+        setLiteModeState(backend.isLiteMode())
     }, [])
 
     const setPlaybackRate = useCallback((rate: number) => {
@@ -1266,6 +1295,8 @@ export function useAudioPlayer(options: UseAudioPlayerOptions): AudioPlayerEngin
     const getDecodedData = useCallback(() => backendRef.current!.getDecodedData(), [])
     const getPosition = useCallback(() => backendRef.current?.getCurrentTime() ?? 0, [])
 
+    const spatialSupported = backendRef.current.supportsSpatial()
+
     return {
         getPosition,
         audioRef,
@@ -1276,6 +1307,10 @@ export function useAudioPlayer(options: UseAudioPlayerOptions): AudioPlayerEngin
         bufferedRanges,
         volume,
         playbackRate,
+        spatialSupported,
+        pos: spatialSupported ? pos : CENTER,
+        stereo: backendInfo.capabilities.stereoPanning ? stereo : 0,
+        liteMode: spatialSupported && liteMode,
         isMuted,
         isBuffering,
         isSeeking,
@@ -1296,6 +1331,9 @@ export function useAudioPlayer(options: UseAudioPlayerOptions): AudioPlayerEngin
         setVolume,
         setOutputGain,
         setPlaybackRate,
+        setStereo,
+        setPos,
+        setLiteMode,
         toggleMute,
         retry,
         loadAndPlay,

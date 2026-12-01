@@ -43,7 +43,7 @@ const clamp01 = (value: number) => Math.max(0, Math.min(1, value))
  * Applies (and claims, so the runtime reports them as executed): `ambience.crossfade`
  * (profile + duration), `duck.set`, `volume.fadeNarration` (a timed ramp of
  * `narrationVolume`), and `layer.set` (`intensity`, `mood`/`scene`, plus every layer in
- * `layers`). `spatial.pan` is not supported here and is left unclaimed. Spread
+ * `layers`). The runtime handles session-wide `spatial.pan` after host listeners. Spread
  * `narrativeOptions` into `useNarrativeAudio` / `NarrativeFace` for the audio to follow.
  * A narration fade needs a starting level: it reads the `mixer` option's Voice level or the
  * surrounding session's volume. With neither (and no earlier fade) the level is unknown, so

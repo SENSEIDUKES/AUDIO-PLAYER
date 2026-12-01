@@ -180,12 +180,13 @@ backend selection through `audioBackend`, while the engine/session exposes
 status through `getBackendInfo()`. Neither exposes a mutable raw backend
 instance. See the backend guide before integrating one directly.
 
-Spatial position, stereo pan, orientation and lite mode are supported on that
-advanced `AudioBackend` boundary. Use `createAudioBackend("webaudio", { audioRef })`,
-own its source/play/destroy lifecycle, and check `supportsSpatial()` plus
-`getInfo().capabilities.stereoPanning`; factory runtime fallback can change
-these capabilities. The [spatial guide](../SPATIAL_AUDIO_GUIDE.md) shows the
-host integration. Standard engines do not expose a mutable backend property.
+Both `useAudioPlayer()` and `useAudioSession()` expose `stereo`, `pos` and
+`liteMode`. Call `setStereo(-1…1)` for balance and `setPos(x, y, z, durationMs?)`
+for 3D position. At the origin the 3D processor is bypassed. Use
+`spatialSupported` for 3D controls and `getBackendInfo().capabilities.stereoPanning`
+for balance. `setLiteMode(true)` selects equal-power panning for positioned audio.
+The advanced backend also supports source orientation, cone and distance settings.
+[Spatial audio guide](../SPATIAL_AUDIO_GUIDE.md)
 
 ## Plugins and Automix
 
