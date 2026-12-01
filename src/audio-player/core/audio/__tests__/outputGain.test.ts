@@ -53,7 +53,7 @@ describe("independent mixer output gain", () => {
             backend.setVolume(Number.NaN)
             backend.setSource("finite.mp3")
             await backend.play()
-            const gain = FakeAudioContext.instances[0].buses()[0].gain
+            const gain = FakeAudioContext.instances[0].gains[0].gain
             for (const invalid of [
                 Number.NaN,
                 Number.POSITIVE_INFINITY,
@@ -144,7 +144,7 @@ describe("independent mixer output gain", () => {
             backend.setOutputGain(0)
             backend.setSource("tts-a.mp3")
             await backend.play()
-            const gain = FakeAudioContext.instances[0].buses()[0].gain
+            const gain = FakeAudioContext.instances[0].gains[0].gain
             expect(gain.value).toBe(0)
             expect(backend.getVolume()).toBe(0.6)
             expect(backend.isMuted()).toBe(false)

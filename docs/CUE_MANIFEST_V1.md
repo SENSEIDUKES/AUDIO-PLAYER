@@ -201,7 +201,7 @@ purpose).
 | `duck.set` | `useNarrativeCueController` | |
 | `volume.fadeNarration` | `useNarrativeCueController` | timed ramp of `narrationVolume`; pass the same `mixer` you give `useNarrativeAudio` so it starts from the reader's Voice level (with neither a mixer nor a session, the first fade applies its target immediately because the starting level is unknown) |
 | `layer.set` | `useNarrativeCueController` (partial) | `intensity` and `mood`/`scene` drive narrative options; every layer is exposed as `layers` for host UI |
-| `spatial.pan` | **host only** | Not supported yet: nothing bundled pans sprites or narration |
+| `spatial.pan` | cue runtime or host | Moves the session source to `x, y, z` over `durationMs` (15 ms minimum). The origin restores stereo. Existing host handlers have first claim. Actions targeting a `pack` or `clip`, and actions on a route without spatial audio, require a host handler. |
 
 The controller applies narrative actions only when its `narrativeOptions` reach
 `useNarrativeAudio` or `NarrativeFace`. A handler claims an action by calling

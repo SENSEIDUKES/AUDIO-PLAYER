@@ -547,7 +547,16 @@ export class CueRuntime {
                                 cancelable: true,
                             })
                         )
-                        if (handled) report("executed")
+                        // Give existing host handlers first claim, especially for sprite targets.
+                        const positioned =
+                            !handled &&
+                            action.command === "spatial.pan" &&
+                            action.pack === undefined &&
+                            action.clip === undefined &&
+                            this.context
+                                .getEngine()
+                                .setPos?.(action.x, action.y, action.z, action.durationMs)
+                        if (handled || positioned) report("executed")
                         else report("skipped", "no-host-handler")
                         continue
                     }

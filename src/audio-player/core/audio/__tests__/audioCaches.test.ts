@@ -854,7 +854,7 @@ describe("WebAudioBackend cache integration", () => {
     })
 })
 
-describe("WebAudioBackend lite mode switching", () => {
+describe("WebAudioBackend spatial routing", () => {
     beforeEach(() => {
         vi.restoreAllMocks()
     })
@@ -868,40 +868,42 @@ describe("WebAudioBackend lite mode switching", () => {
         }
         const backend = createWebAudioBackend()
         ;(backend as unknown as { ensureContext(): AudioContext }).ensureContext()
-        return { backend, internals: backend as unknown as Internals }
+        return { context, backend, internals: backend as unknown as Internals }
     }
 
-    it("reconnects the new panner to the stereo panner when supported", () => {
-        const { backend, internals } = createBackendWithGraph({ stereoPanner: true })
-        const oldPanner = internals.panner
-        const stereoPanner = internals.stereoPanner
+    it.each([true, false])("bypasses 3D until moved off-center (stereo=%s)", (stereo) => {
+        const { context, backend, internals } = createBackendWithGraph({ stereoPanner: stereo })
+        try {
+            backend.setStereo(-0.5)
+            backend.setPos(0, 0, 0)
+            backend.setLiteMode(true)
+            expect(context.createPanner).not.toHaveBeenCalled()
+            expect(backend.getInfo().capabilities.stereoPanning).toBe(stereo)
 
-        backend.setLiteMode(true)
+            const dry = context.createGain.mock.results[1].value
+            const output = internals.stereoPanner ?? context.destination
+            expect(internals.gain.connect).toHaveBeenCalledWith(dry)
+            expect(dry.connect).toHaveBeenCalledWith(output)
 
-        expect(internals.panner).not.toBe(oldPanner)
-        expect(internals.panner.panningModel).toBe("equalpower")
-        expect(oldPanner.disconnect).toHaveBeenCalledWith()
-        expect(internals.panner.connect).toHaveBeenCalledWith(stereoPanner)
-        expect(backend.getInfo().capabilities.stereoPanning).toBe(true)
-        backend.destroy()
-    })
+            backend.setPos(0, 2, 0)
+            const wet = context.createGain.mock.results[2].value
+            expect(internals.panner.panningModel).toBe("equalpower")
+            expect(internals.gain.connect).toHaveBeenCalledWith(internals.panner)
+            expect(internals.panner.connect).toHaveBeenCalledWith(wet)
+            expect(wet.connect).toHaveBeenCalledWith(output)
+            backend.setLiteMode(false)
+            expect(internals.panner.panningModel).toBe("HRTF")
 
-    it("falls back to the gain node when the context has no stereo panner", () => {
-        const { backend, internals } = createBackendWithGraph({ stereoPanner: false })
-        const oldPanner = internals.panner
-        expect(internals.stereoPanner).toBeNull()
-        expect(backend.getInfo().capabilities.stereoPanning).toBe(false)
-
-        expect(() => backend.setLiteMode(true)).not.toThrow()
-        expect(internals.panner.panningModel).toBe("equalpower")
-        expect(internals.panner.connect).toHaveBeenCalledWith(internals.gain)
-        expect(() => backend.setLiteMode(false)).not.toThrow()
-        expect(internals.panner.panningModel).toBe("HRTF")
-
-        expect(internals.panner).not.toBe(oldPanner)
-        expect(oldPanner.disconnect).toHaveBeenCalledWith()
-        expect(internals.panner.connect).toHaveBeenCalledWith(internals.gain)
-        backend.destroy()
+            const previous = internals.panner
+            context.state = "suspended"
+            backend.setPos(0, 0, 0)
+            expect(internals.gain.disconnect).toHaveBeenCalledWith(previous)
+            expect(internals.panner).toBeNull()
+            expect(dry.gain.value).toBe(1)
+            expect(backend.getStereo()).toBe(-0.5)
+        } finally {
+            backend.destroy()
+        }
     })
 
     it("applies stored spatial settings to the initial graph and updates live settings", () => {
@@ -997,14 +999,11 @@ describe("WebAudioBackend lite mode switching", () => {
             backend.setSource("spatial.mp3")
             await backend.play()
             const internals = backend as unknown as Internals
-            const oldPanner = internals.panner
+            expect(context.createPanner).not.toHaveBeenCalled()
             backend.setPos(2, 0, -3)
             backend.setLiteMode(true)
-            expect(source.disconnect).toHaveBeenCalledWith(oldPanner)
-            expect(source.connect).toHaveBeenLastCalledWith(internals.panner)
-            expect(internals.panner.connect).toHaveBeenCalledWith(
-                stereo ? internals.stereoPanner : internals.gain
-            )
+            expect(source.disconnect).not.toHaveBeenCalled()
+            expect(internals.gain.connect).toHaveBeenCalledWith(internals.panner)
             expect(internals.panner.positionX.value).toBe(2)
             expect(internals.panner.positionZ.value).toBe(-3)
             expect(backend.isLiteMode()).toBe(true)

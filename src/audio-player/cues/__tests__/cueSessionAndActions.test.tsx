@@ -2,7 +2,11 @@
 import { createElement, useEffect, type ReactNode } from "react"
 import { act, render, renderHook } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { AudioSessionProvider, useAudioSessionCueTarget } from "../../session/AudioSessionContext"
+import {
+    AudioSessionProvider,
+    useAudioSession,
+    useAudioSessionCueTarget,
+} from "../../session/AudioSessionContext"
 import { createCueManifestPlugin } from "../CueManifestPlugin"
 import { CueRuntime } from "../cueRuntime"
 import { CUE_ACTION_SUPPORT, describeCueManifestSupport } from "../cueSupport"
@@ -11,7 +15,7 @@ import type { CueAction, CueManifest } from "../cueTypes"
 import type { PluginPlayerContext, PluginSoundScope } from "../../core/plugins/PluginInterface"
 import type { Track } from "../../types"
 import type { ReaderMixer } from "../../narrative/ReaderMixer"
-import { flushMicrotasks } from "../../narrative/__tests__/fakeMedia"
+import { FakeAudioContext, flushMicrotasks } from "../../narrative/__tests__/fakeMedia"
 
 const sceneManifest: CueManifest = {
     version: "sap-cues/1",
@@ -216,7 +220,80 @@ describe("narrative cue actions", () => {
         expect(result.current.controller.narrativeOptions.narrationVolume).toBeCloseTo(0)
     })
 
-    it("leaves spatial.pan unclaimed so the runtime reports it as unhandled", () => {
+    it.each(["webaudio", "html5"] as const)(
+        "applies a scene's untargeted pan to its own %s session when supported",
+        async (audioBackend) => {
+            vi.stubGlobal("AudioContext", FakeAudioContext)
+            const onOutcome = vi.fn()
+            const plugin = createCueManifestPlugin({ onOutcome })
+            const position = { x: -2, y: 1, z: 3 }
+            const manifest: CueManifest = {
+                version: "sap-cues/1",
+                cues: [
+                    {
+                        id: "move",
+                        trigger: { kind: "scene", value: "room" },
+                        actions: [
+                            { command: "spatial.pan", ...position, durationMs: 500 },
+                            {
+                                command: "spatial.pan",
+                                pack: "effects",
+                                clip: "bell",
+                                x: 4,
+                                y: 0,
+                                z: 0,
+                            },
+                        ],
+                    },
+                ],
+            }
+            const wrapper = ({ children }: { children: ReactNode }) =>
+                createElement(AudioSessionProvider, {
+                    initialQueue: [track(manifest)],
+                    plugins: [plugin],
+                    audioBackend,
+                    children,
+                })
+            const { result, unmount } = renderHook(
+                () => ({
+                    session: useAudioSession(),
+                    target: useAudioSessionCueTarget()!,
+                }),
+                { wrapper }
+            )
+            try {
+                await act(flushMicrotasks)
+                expect(result.current.session.pos).toEqual([0, 0, 0])
+                act(() => {
+                    result.current.session.setStereo(-2)
+                    result.current.target.dispatchEvent(
+                        new CustomEvent("sap-dispatch-cue", {
+                            detail: { kind: "scene", value: "room" },
+                        })
+                    )
+                })
+                const supported = audioBackend === "webaudio"
+                expect(result.current.session.spatialSupported).toBe(supported)
+                expect(result.current.session.stereo).toBe(supported ? -1 : 0)
+                expect(result.current.session.pos).toEqual(supported ? [-2, 1, 3] : [0, 0, 0])
+                expect(onOutcome).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        command: "spatial.pan",
+                        pack: undefined,
+                        outcome: supported ? "executed" : "skipped",
+                    })
+                )
+                expect(onOutcome).toHaveBeenCalledWith(
+                    expect.objectContaining({ pack: "effects", clip: "bell", outcome: "skipped" })
+                )
+            } finally {
+                unmount()
+                vi.unstubAllGlobals()
+            }
+        }
+    )
+
+    it("leaves spatial.pan to the runtime or a host spatial handler", () => {
         const { result } = mountController()
         expect(send(result.current.target!, { command: "spatial.pan", x: -1, y: 0, z: 0 })).toBe(
             false
@@ -349,9 +426,9 @@ describe("sprite fades and the support map", () => {
             ],
         })
         expect(report.byHandler).toEqual({
-            runtime: ["event.emit"],
+            runtime: ["event.emit", "spatial.pan"],
             controller: ["duck.set"],
-            host: ["spatial.pan"],
+            host: [],
         })
         expect(report.needsAttention.map((item) => item.command)).toEqual([
             "duck.set",

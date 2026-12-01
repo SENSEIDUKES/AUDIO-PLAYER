@@ -177,9 +177,9 @@ levels clamp to 0–1. Fades multiply a private gain by the host output gain;
 they no longer change user volume, mute or the saved unmute level. Manual
 volume/mute actions and unload reset the fade without reopening a host mute gate.
 
-Spatial controls remain a documented advanced backend API. Capability reports
-include actual stereo-panner availability, and active lite-mode replacement is
-covered with and without that node.
+The session exposes stereo balance and 3D position. The decoded Web Audio
+backend ramps level changes and crossfades seek replacements over 15 ms.
+Both Web Audio routes bypass 3D at the origin and report stereo-pan availability.
 
 ## Tests (Vitest, no new deps)
 - `core/audio/__tests__/AudioBackendFactory.test.ts` — static selection,

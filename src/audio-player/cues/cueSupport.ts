@@ -75,11 +75,10 @@ export const CUE_ACTION_SUPPORT: Readonly<Record<CueAction["command"], CueAction
             'Controller maps layer "intensity" (number) and "mood"/"scene" to narrative options and exposes every layer in `layers`; other layers need host UI.',
     },
     "spatial.pan": {
-        handledBy: "host",
+        handledBy: "runtime",
         complete: false,
         summary:
-            "Not supported yet: neither the sprite layer nor the session exposes panning. A host must handle it.",
-        ignoredFields: ["x", "y", "z", "durationMs", "pack", "clip"],
+            "Moves the session source to (x, y, z) over durationMs on spatial routes. Pack or clip targets require a host handler.",
     },
 }
 

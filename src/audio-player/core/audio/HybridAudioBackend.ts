@@ -6,6 +6,8 @@ import type {
     AudioBackendInfo,
     AudioBackendKind,
 } from "./AudioBackend"
+import { SpatialPanner } from "./SpatialPanner"
+import { rampParam } from "./parameterRamp"
 import { HTML5AudioBackend } from "./HTML5AudioBackend"
 import { applyAudioSessionType, probeElementVolumeWrites } from "./audioSession"
 import {
@@ -35,8 +37,6 @@ const PLAIN_CAPABILITIES: AudioBackendCapabilities = {
 
 /** Safari session that keeps routed audio audible with the iPhone silent switch on. */
 const AUDIO_SESSION_TYPE = "playback"
-/** Short smoothing so volume moves and fade ticks never click. */
-const SMOOTHING_SECONDS = 0.015
 
 const DEFAULT_SPATIAL = {
     stereo: 0,
@@ -62,7 +62,7 @@ function getAudioContextCtor(): typeof AudioContext | undefined {
 /**
  * One element's Web Audio graph:
  *
- *     element → MediaElementAudioSourceNode → [PannerNode] → [StereoPanner] → GainNode → out
+ *     element → MediaElementAudioSourceNode → GainNode → [3D position] → [stereo pan] → out
  *
  * A media element can be captured once only, for life, so the graph is kept
  * per element and outlives a backend's destroy() while the element remains
@@ -72,11 +72,9 @@ interface ElementGraph {
     lease: AudioContextLease
     restoreSession: () => void
     source: MediaElementAudioSourceNode | null
-    panner: PannerNode
+    spatial: SpatialPanner
     stereo: StereoPannerNode | null
     gain: GainNode
-    /** Whether the source currently feeds the 3D panner. */
-    through3D: boolean
     releaseTimer: ReturnType<typeof setTimeout> | null
 }
 
@@ -93,7 +91,8 @@ function disconnect(node: AudioNode | null | undefined): void {
 function releaseGraph(element: HTMLAudioElement, graph: ElementGraph): void {
     if (graphs.get(element) !== graph) return
     graphs.delete(element)
-    for (const node of [graph.source, graph.panner, graph.stereo, graph.gain]) disconnect(node)
+    graph.spatial.disconnect()
+    for (const node of [graph.source, graph.stereo, graph.gain]) disconnect(node)
     graph.lease.release()
     graph.restoreSession()
 }
@@ -155,8 +154,9 @@ export class HybridAudioBackend extends HTML5AudioBackend {
     private coneOuterAngle = DEFAULT_SPATIAL.coneOuterAngle
     private coneOuterGain = DEFAULT_SPATIAL.coneOuterGain
     private liteMode = false
-    /** 3D positioning is opt-in: an HRTF panner at the origin colors music. */
-    private use3D = false
+    /** Resume the same playhead after upgrading a live stream to a CORS load. */
+    private spatialReloadTime: number | null = null
+    private corsRefused = false
     private elementVolume: boolean | null = null
 
     constructor(audioRef: RefObject<HTMLAudioElement | null>, info?: AudioBackendInfo) {
@@ -228,7 +228,7 @@ export class HybridAudioBackend extends HTML5AudioBackend {
 
     /** Ask for CORS before the element fetches. Returns whether the request changed. */
     private requestCors(audio: HTMLAudioElement): boolean {
-        if (!this.routingWanted() || this.recovery) return false
+        if (!this.routingWanted() || this.recovery || this.corsRefused) return false
         if (audio.crossOrigin === "anonymous") return false
         audio.crossOrigin = "anonymous"
         return true
@@ -325,25 +325,23 @@ export class HybridAudioBackend extends HTML5AudioBackend {
         try {
             lease = retainAudioContext(Ctor)
             const ctx = lease.context
-            const panner = ctx.createPanner()
             const gain = ctx.createGain()
             const stereo =
                 typeof ctx.createStereoPanner === "function" ? ctx.createStereoPanner() : null
-            if (stereo) stereo.connect(gain)
-            panner.connect(stereo ?? gain)
-            gain.connect(ctx.destination)
+            stereo?.connect(ctx.destination)
+            const spatial = new SpatialPanner(ctx, gain, stereo ?? ctx.destination)
             const graph: ElementGraph = {
                 lease,
                 restoreSession,
                 source: null,
-                panner,
+                spatial,
                 stereo,
                 gain,
-                through3D: false,
                 releaseTimer: null,
             }
             graphs.set(audio, graph)
-            this.applySpatial(graph)
+            spatial.setPosition(this.position, this.configurePanner)
+            if (stereo) stereo.pan.value = this.stereoPan
             return graph
         } catch (error) {
             lease?.release()
@@ -369,37 +367,8 @@ export class HybridAudioBackend extends HTML5AudioBackend {
             )
             return
         }
-        this.connectInput(graph)
+        graph.source.connect(graph.gain)
         this.applyOutput()
-    }
-
-    private connectInput(graph: ElementGraph): void {
-        const source = graph.source
-        if (!source) return
-        const target = this.use3D ? graph.panner : (graph.stereo ?? graph.gain)
-        disconnect(source)
-        try {
-            source.connect(target)
-        } catch {
-            // Context gone; the element stays silent until the next capture.
-        }
-        graph.through3D = this.use3D
-    }
-
-    private setParam(param: AudioParam, value: number): void {
-        const graph = this.graph
-        const target = Number.isFinite(value) ? Math.max(0, value) : 0
-        try {
-            const ctx = graph?.lease.context
-            if (ctx && ctx.state === "running" && typeof param.setTargetAtTime === "function") {
-                param.cancelScheduledValues(ctx.currentTime)
-                param.setTargetAtTime(target, ctx.currentTime, SMOOTHING_SECONDS)
-            } else {
-                param.value = target
-            }
-        } catch {
-            param.value = target
-        }
     }
 
     /**
@@ -419,7 +388,11 @@ export class HybridAudioBackend extends HTML5AudioBackend {
                 audio.volume = elementLevel ? level : 1
                 audio.muted = false
             }
-            this.setParam(graph.gain.gain, this.muted ? 0 : elementLevel ? 1 : level)
+            rampParam(
+                graph.lease.context,
+                graph.gain.gain,
+                this.muted ? 0 : elementLevel ? 1 : level
+            )
             return
         }
         if (audio) {
@@ -428,8 +401,7 @@ export class HybridAudioBackend extends HTML5AudioBackend {
         }
     }
 
-    private applySpatial(graph: ElementGraph): void {
-        const { panner, stereo } = graph
+    private configurePanner = (panner: PannerNode): void => {
         panner.panningModel = this.liteMode ? "equalpower" : "HRTF"
         panner.distanceModel = this.distanceModel
         panner.refDistance = this.refDistance
@@ -438,30 +410,37 @@ export class HybridAudioBackend extends HTML5AudioBackend {
         panner.coneInnerAngle = this.coneInnerAngle
         panner.coneOuterAngle = this.coneOuterAngle
         panner.coneOuterGain = this.coneOuterGain
-        panner.positionX.value = this.position[0]
-        panner.positionY.value = this.position[1]
-        panner.positionZ.value = this.position[2]
         panner.orientationX.value = this.orientation[0]
         panner.orientationY.value = this.orientation[1]
         panner.orientationZ.value = this.orientation[2]
-        if (stereo) stereo.pan.value = this.stereoPan
     }
 
-    /** Spatial controls need routing: ask for CORS from the next load on. */
+    /** Upgrade live playback on the first spatial gesture; idle players route on Play. */
     private requestSpatial(): void {
         if (this.spatialRequested) return
         this.spatialRequested = true
         const audio = this.element()
-        if (audio) this.requestCors(audio)
-    }
-
-    /** Insert the 3D panner the first time a 3D property is set. */
-    private enable3D(): void {
-        this.requestSpatial()
-        if (this.use3D) return
-        this.use3D = true
-        const graph = this.graph
-        if (graph) this.connectInput(graph)
+        if (!audio || audio.paused || audio.ended || this.routed) return
+        const graph = this.ensureGraph(audio)
+        if (!graph) return
+        const src = audio.src
+        // A story cue may run outside a gesture. Keep the native stream audible
+        // until we know the context can render, and ignore a superseded gesture.
+        void graph.lease
+            .setActive(true, true)
+            .then(() => {
+                if (
+                    this.graph === graph &&
+                    graph.lease.context.state === "running" &&
+                    this.wantsPlay &&
+                    !audio.paused &&
+                    audio.src === src &&
+                    !this.routed
+                ) {
+                    return this.play()
+                }
+            })
+            .catch(() => {})
     }
 
     /** Keep the shared context running only while this element plays. */
@@ -481,6 +460,7 @@ export class HybridAudioBackend extends HTML5AudioBackend {
         // A CORS refusal looks like any load failure: replay without CORS
         // once. Only a failure without CORS too reaches the engine.
         if (!this.recovery && audio.crossOrigin && src) {
+            this.corsRefused = true
             if (!this.routed) {
                 this.retryWithoutCors(audio)
                 return
@@ -494,6 +474,10 @@ export class HybridAudioBackend extends HTML5AudioBackend {
     private handleLoadedMetadata = (): void => {
         const audio = this.bound
         if (!audio) return
+        if (this.spatialReloadTime !== null) {
+            audio.currentTime = this.spatialReloadTime
+            this.spatialReloadTime = null
+        }
         // Loads without CORS: this track plays unrouted; the next asks again.
         if (this.recovery) {
             this.recovery = null
@@ -523,6 +507,8 @@ export class HybridAudioBackend extends HTML5AudioBackend {
         const audio = this.element()
         const next = src?.trim() ?? ""
         if (audio && next) {
+            this.spatialReloadTime = null
+            this.corsRefused = false
             // A new source supersedes any recovery of the previous one.
             this.recovery = null
             if (this.requestCors(audio) && sameSource(audio, next)) {
@@ -538,6 +524,8 @@ export class HybridAudioBackend extends HTML5AudioBackend {
     override load(): void {
         const audio = this.element()
         if (audio) {
+            this.spatialReloadTime = null
+            this.corsRefused = false
             this.recovery = null
             this.requestCors(audio)
         }
@@ -551,9 +539,13 @@ export class HybridAudioBackend extends HTML5AudioBackend {
         // Start the context inside the user gesture (iOS); route right away
         // when this source has already loaded under CORS.
         let resume: Promise<void> | null = null
-        if (this.routingWanted() && !this.recovery) {
+        if (this.routingWanted() && !this.recovery && !this.corsRefused) {
             this.primeSpare()
-            if (this.requestCors(audio) && audio.getAttribute("src")) audio.load()
+            const position = audio.currentTime
+            if (this.requestCors(audio) && audio.getAttribute("src")) {
+                this.spatialReloadTime = position > 0 ? position : null
+                audio.load()
+            }
             const graph = this.ensureGraph(audio)
             if (graph) {
                 resume = this.setDemand(true, true)
@@ -586,7 +578,14 @@ export class HybridAudioBackend extends HTML5AudioBackend {
         super.pause()
     }
 
+    override setCurrentTime(seconds: number): void {
+        if (this.spatialReloadTime !== null) this.spatialReloadTime = seconds
+        super.setCurrentTime(seconds)
+    }
+
     override clearSource(): void {
+        this.spatialReloadTime = null
+        this.corsRefused = false
         this.recovery = null
         super.clearSource()
     }
@@ -651,7 +650,19 @@ export class HybridAudioBackend extends HTML5AudioBackend {
 
     override getInfo(): AudioBackendInfo {
         const base = super.getInfo()
-        if (!this.plain) return base
+        if (!this.plain)
+            return {
+                ...base,
+                capabilities: {
+                    ...base.capabilities,
+                    stereoPanning:
+                        !this.corsRefused &&
+                        (this.graph
+                            ? this.graph.stereo !== null
+                            : typeof getAudioContextCtor()?.prototype?.createStereoPanner ===
+                              "function"),
+                },
+            }
         return {
             ...base,
             fallbackReason: this.plainReason,
@@ -664,6 +675,7 @@ export class HybridAudioBackend extends HTML5AudioBackend {
         this.wantsPlay = false
         this.recovery = null
         this.spare = null
+        this.spatialReloadTime = null
         const audio = this.bound
         const graph = this.graph
         void this.setDemand(false)?.catch(() => {})
@@ -681,29 +693,30 @@ export class HybridAudioBackend extends HTML5AudioBackend {
     /* ------------------------------ Spatial ------------------------------ */
 
     override supportsSpatial(): boolean {
-        return !this.plain
+        return (
+            !this.plain &&
+            !this.corsRefused &&
+            (this.graph?.spatial.supported ?? !!getAudioContextCtor())
+        )
     }
 
     override setStereo(pan: number): void {
-        this.requestSpatial()
-        this.stereoPan = Math.max(-1, Math.min(1, Number.isFinite(pan) ? pan : 0))
-        const stereo = this.graph?.stereo
-        if (stereo) stereo.pan.value = this.stereoPan
+        if (!Number.isFinite(pan)) return
+        this.stereoPan = Math.max(-1, Math.min(1, pan))
+        if (this.stereoPan !== 0) this.requestSpatial()
+        const graph = this.graph
+        if (graph?.stereo) rampParam(graph.lease.context, graph.stereo.pan, this.stereoPan)
     }
 
     override getStereo(): number {
         return this.stereoPan
     }
 
-    override setPos(x: number, y: number, z: number): void {
+    override setPos(x: number, y: number, z: number, durationMs = 0): void {
+        if (![x, y, z, durationMs].every(Number.isFinite)) return
+        if (x || y || z) this.requestSpatial()
         this.position = [x, y, z]
-        this.enable3D()
-        const panner = this.graph?.panner
-        if (panner) {
-            panner.positionX.value = x
-            panner.positionY.value = y
-            panner.positionZ.value = z
-        }
+        this.graph?.spatial.setPosition(this.position, this.configurePanner, durationMs)
     }
 
     override getPos(): [number, number, number] {
@@ -712,8 +725,7 @@ export class HybridAudioBackend extends HTML5AudioBackend {
 
     override setOrientation(x: number, y: number, z: number): void {
         this.orientation = [x, y, z]
-        this.enable3D()
-        const panner = this.graph?.panner
+        const panner = this.graph?.spatial.panner
         if (panner) {
             panner.orientationX.value = x
             panner.orientationY.value = y
@@ -727,8 +739,7 @@ export class HybridAudioBackend extends HTML5AudioBackend {
 
     override setDistanceModel(model: DistanceModelType): void {
         this.distanceModel = model
-        this.enable3D()
-        const panner = this.graph?.panner
+        const panner = this.graph?.spatial.panner
         if (panner) panner.distanceModel = model
     }
 
@@ -738,8 +749,7 @@ export class HybridAudioBackend extends HTML5AudioBackend {
 
     override setRefDistance(distance: number): void {
         this.refDistance = Math.max(0, distance)
-        this.enable3D()
-        const panner = this.graph?.panner
+        const panner = this.graph?.spatial.panner
         if (panner) panner.refDistance = this.refDistance
     }
 
@@ -749,8 +759,7 @@ export class HybridAudioBackend extends HTML5AudioBackend {
 
     override setMaxDistance(distance: number): void {
         this.maxDistance = Math.max(0, distance)
-        this.enable3D()
-        const panner = this.graph?.panner
+        const panner = this.graph?.spatial.panner
         if (panner) panner.maxDistance = this.maxDistance
     }
 
@@ -760,8 +769,7 @@ export class HybridAudioBackend extends HTML5AudioBackend {
 
     override setRolloffFactor(factor: number): void {
         this.rolloffFactor = Math.max(0, factor)
-        this.enable3D()
-        const panner = this.graph?.panner
+        const panner = this.graph?.spatial.panner
         if (panner) panner.rolloffFactor = this.rolloffFactor
     }
 
@@ -771,8 +779,7 @@ export class HybridAudioBackend extends HTML5AudioBackend {
 
     override setConeInnerAngle(angle: number): void {
         this.coneInnerAngle = Math.max(0, Math.min(360, angle))
-        this.enable3D()
-        const panner = this.graph?.panner
+        const panner = this.graph?.spatial.panner
         if (panner) panner.coneInnerAngle = this.coneInnerAngle
     }
 
@@ -782,8 +789,7 @@ export class HybridAudioBackend extends HTML5AudioBackend {
 
     override setConeOuterAngle(angle: number): void {
         this.coneOuterAngle = Math.max(0, Math.min(360, angle))
-        this.enable3D()
-        const panner = this.graph?.panner
+        const panner = this.graph?.spatial.panner
         if (panner) panner.coneOuterAngle = this.coneOuterAngle
     }
 
@@ -793,8 +799,7 @@ export class HybridAudioBackend extends HTML5AudioBackend {
 
     override setConeOuterGain(gain: number): void {
         this.coneOuterGain = Math.max(0, Math.min(1, gain))
-        this.enable3D()
-        const panner = this.graph?.panner
+        const panner = this.graph?.spatial.panner
         if (panner) panner.coneOuterGain = this.coneOuterGain
     }
 
@@ -804,7 +809,7 @@ export class HybridAudioBackend extends HTML5AudioBackend {
 
     override setLiteMode(enabled: boolean): void {
         this.liteMode = enabled
-        const panner = this.graph?.panner
+        const panner = this.graph?.spatial.panner
         if (panner) panner.panningModel = enabled ? "equalpower" : "HRTF"
     }
 

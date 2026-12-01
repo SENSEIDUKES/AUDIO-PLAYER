@@ -217,9 +217,8 @@ export const WORKSHOP_ENTRIES: readonly WorkshopEntry[] = [
             "Speed from 0.5× to 4× at natural pitch, fades, volume, mute, retry and unload",
             "Plays with the iPhone silent switch on",
             "Which engine is actually running, including automatic fallback",
-            "Left/right panning and 3D position",
+            "Stereo balance and 3D position on the current session track",
         ],
-        placeholders: ["No player face exposes 3D positioning yet; this page drives it directly."],
         sources: [
             "src/audio-player/useAudioPlayer.ts",
             "src/audio-player/core/audio/HybridAudioBackend.ts",

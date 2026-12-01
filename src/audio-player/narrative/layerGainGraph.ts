@@ -1,8 +1,6 @@
 import type { MediaGainSink, MediaGainSinkFactory } from "./mediaRouting"
 import { retainAudioContext, type AudioContextLease } from "../core/audio/sharedAudioContext"
-
-/** Short smoothing so slider moves and fade ticks never click. */
-const SMOOTHING_SECONDS = 0.015
+import { SMOOTHING_SECONDS } from "../core/audio/parameterRamp"
 
 export function getAudioContextCtor(): typeof AudioContext | undefined {
     if (typeof window === "undefined") return undefined

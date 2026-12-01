@@ -161,7 +161,7 @@ describe("runtime context fallback", () => {
         vi.stubGlobal(
             "AudioContext",
             class extends FakeAudioContext {
-                override createPanner(): ReturnType<FakeAudioContext["createPanner"]> {
+                override createGain(): ReturnType<FakeAudioContext["createGain"]> {
                     throw new DOMException("Node creation refused", "InvalidStateError")
                 }
             }

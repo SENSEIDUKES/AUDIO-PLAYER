@@ -1,12 +1,6 @@
-import { useEffect, useRef, useState } from "react"
-import {
-    AudioSessionProvider,
-    SEIRetryIcon,
-    createAudioBackend,
-    useAudioSession,
-} from "../../../audio-player"
-import type { AudioBackend, AudioBackendKind } from "../../../audio-player"
-import { SAMPLE, TRACK_SETS, TRACK_SET_OPTIONS, isTrackSetId } from "../../data"
+import { AudioSessionProvider, SEIRetryIcon, useAudioSession } from "../../../audio-player"
+import type { AudioBackendKind } from "../../../audio-player"
+import { TRACK_SETS, TRACK_SET_OPTIONS, isTrackSetId } from "../../data"
 import { useWorkspaceParam } from "../../workshop/routing"
 import {
     Button,
@@ -136,146 +130,67 @@ function EngineControls({ append }: { append: (text: string, tone?: LogLine["ton
     )
 }
 
-/* Spatial audio lives on the Web Audio backend but no player exposes it yet, so
-   this panel drives a raw backend from createAudioBackend(). It stops the
-   session while it plays (and vice versa) and is destroyed on unmount. */
-function SpatialPanel({ append }: { append: (text: string, tone?: LogLine["tone"]) => void }) {
-    const s = useAudioSession()
-    const backendRef = useRef<AudioBackend | null>(null)
-    const [playing, setPlaying] = useState(false)
-    const [stereo, setStereo] = useState(0)
-    const [x, setX] = useState(0)
-    const [z, setZ] = useState(-1)
-    const [lite, setLite] = useState(false)
-    const { subscribe, pause } = s
-
-    useEffect(
-        () => () => {
-            backendRef.current?.destroy()
-            backendRef.current = null
-        },
-        []
-    )
-
-    // One engine at a time: the session starting stops the raw backend.
-    useEffect(
-        () =>
-            subscribe("play", () => {
-                if (backendRef.current && !backendRef.current.isPaused()) {
-                    backendRef.current.pause()
-                    setPlaying(false)
-                }
-            }),
-        [subscribe]
-    )
-
-    const getBackend = () => {
-        if (!backendRef.current) {
-            const backend = createAudioBackend("webaudio", { audioRef: { current: null } })
-            backend.setSource(SAMPLE)
-            backend.setLoop(true)
-            backend.load()
-            backendRef.current = backend
-        }
-        return backendRef.current
-    }
-
-    const start = () => {
-        const backend = getBackend()
-        if (!backend.supportsSpatial()) {
-            append("Web Audio is unavailable here, so spatial panning cannot run", "error")
-            return
-        }
-        pause()
-        backend.setLiteMode(lite)
-        backend.setStereo(stereo)
-        backend.setPos(x, 0, z)
-        backend
-            .play()
-            .then(() => {
-                setPlaying(true)
-                append("Raw Web Audio backend playing the sample on a loop", "ok")
-            })
-            .catch((error: unknown) => append(`Spatial play failed: ${String(error)}`, "error"))
-    }
-
-    const stop = () => {
-        backendRef.current?.pause()
-        setPlaying(false)
-    }
-
-    const apply = (next: { stereo?: number; x?: number; z?: number; lite?: boolean }) => {
-        const backend = backendRef.current
-        if (!backend) return
-        if (next.lite !== undefined) backend.setLiteMode(next.lite)
-        if (next.stereo !== undefined) backend.setStereo(next.stereo)
-        if (next.x !== undefined || next.z !== undefined)
-            backend.setPos(next.x ?? x, 0, next.z ?? z)
-    }
-
+function SpatialPanel() {
+    const session = useAudioSession()
+    const stereoSupported = session.getBackendInfo().capabilities.stereoPanning
+    if (!session.spatialSupported && !stereoSupported)
+        return <Note>Spatial controls need Web Audio for this track.</Note>
+    const [x, y, z] = session.pos
     return (
         <>
-            <ButtonRow>
-                <Button variant="primary" onClick={start} disabled={playing}>
-                    Play spatial sample
-                </Button>
-                <Button onClick={stop} disabled={!playing}>
-                    Stop
-                </Button>
-            </ButtonRow>
-            <RangeField
-                label="Stereo pan"
-                value={stereo}
-                min={-1}
-                max={1}
-                step={0.05}
-                format={(v) =>
-                    v === 0
-                        ? "center"
-                        : v < 0
-                          ? `L ${Math.round(-v * 100)}`
-                          : `R ${Math.round(v * 100)}`
-                }
-                onChange={(v) => {
-                    setStereo(v)
-                    apply({ stereo: v })
-                }}
-            />
-            <RangeField
-                label="Position X (left ↔ right)"
-                value={x}
-                min={-10}
-                max={10}
-                step={0.5}
-                onChange={(v) => {
-                    setX(v)
-                    apply({ x: v })
-                }}
-            />
-            <RangeField
-                label="Position Z (front ↔ back)"
-                value={z}
-                min={-10}
-                max={10}
-                step={0.5}
-                onChange={(v) => {
-                    setZ(v)
-                    apply({ z: v })
-                }}
-            />
-            <Switch
-                label="Lite mode"
-                hint="Equal-power panning instead of HRTF (cheaper on phones)"
-                checked={lite}
-                onChange={(v) => {
-                    setLite(v)
-                    apply({ lite: v })
-                }}
-            />
-            <Note tone="placeholder">
-                Spatial audio runs on the Web Audio and hybrid backends. No player face or session
-                exposes it yet, so this panel talks to a Web Audio backend directly.
-            </Note>
+            {stereoSupported && (
+                <RangeField
+                    label="Stereo balance"
+                    value={session.stereo}
+                    min={-1}
+                    max={1}
+                    step={0.05}
+                    format={(v) =>
+                        v === 0 ? "center" : `${v < 0 ? "L" : "R"} ${Math.round(Math.abs(v) * 100)}`
+                    }
+                    onChange={session.setStereo}
+                />
+            )}
+            {session.spatialSupported && (
+                <>
+                    <RangeField
+                        label="Position X (left ↔ right)"
+                        value={x}
+                        min={-10}
+                        max={10}
+                        step={0.5}
+                        onChange={(v) => session.setPos(v, y, z)}
+                    />
+                    <RangeField
+                        label="Position Y (down ↔ up)"
+                        value={y}
+                        min={-10}
+                        max={10}
+                        step={0.5}
+                        onChange={(v) => session.setPos(x, v, z)}
+                    />
+                    <RangeField
+                        label="Position Z (front ↔ back)"
+                        value={z}
+                        min={-10}
+                        max={10}
+                        step={0.5}
+                        onChange={(v) => session.setPos(x, y, v)}
+                    />
+                    <Button
+                        onClick={() => session.setPos(0, 0, 0)}
+                        disabled={x === 0 && y === 0 && z === 0}
+                    >
+                        Center 3D position
+                    </Button>
+                    <Switch
+                        label="Lite mode"
+                        hint="Use equal-power panning for positioned audio"
+                        checked={session.liteMode}
+                        onChange={session.setLiteMode}
+                    />
+                </>
+            )}
         </>
     )
 }
@@ -352,8 +267,8 @@ export function AudioEngineWorkspace() {
                         <Panel title="Engine">
                             <EngineControls append={append} />
                         </Panel>
-                        <Panel title="Spatial (raw Web Audio backend)">
-                            <SpatialPanel append={append} />
+                        <Panel title="Session spatial audio">
+                            <SpatialPanel />
                         </Panel>
                     </>
                 }

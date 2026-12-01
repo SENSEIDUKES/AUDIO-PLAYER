@@ -162,10 +162,55 @@ describe("HybridAudioBackend", () => {
             expect(gains[0].gain.value).toBe(0)
 
             backend.setPos(2, 0, -1)
-            expect(sources[0].connect).toHaveBeenLastCalledWith(panners[0])
+            expect(sources[0].connect).toHaveBeenCalledWith(gains[0])
+            expect(gains[0].connect).toHaveBeenCalledWith(panners[0])
             expect(panners[0].positionX.value).toBe(2)
             backend.setLiteMode(true)
             expect(panners[0].panningModel).toBe("equalpower")
+        })
+
+        it("upgrades an already playing stream at its current position on the first spatial gesture", async () => {
+            const { context } = installAudioContext()
+            const { audio, load, play } = createElement(1)
+            const backend = createBackend({ current: audio })
+            backend.setSource("https://cdn.test/current.mp3")
+            await backend.play()
+            Object.defineProperty(audio, "paused", { configurable: true, value: false })
+            audio.currentTime = 12
+            load.mockImplementation(() => {
+                audio.currentTime = 0
+            })
+
+            backend.setPos(0, 0, 0)
+            backend.setStereo(0)
+            expect(load).not.toHaveBeenCalled()
+            backend.setPos(-2, 0, 1)
+            await vi.waitFor(() => expect(load).toHaveBeenCalledOnce())
+            expect(play).toHaveBeenCalledTimes(2)
+            expect(audio.crossOrigin).toBe("anonymous")
+            audio.dispatchEvent(new Event("loadedmetadata"))
+            expect(audio.currentTime).toBe(12)
+            expect(context.createPanner).toHaveBeenCalledOnce()
+            backend.setPos(0, 0, 0)
+            backend.setStereo(-0.5)
+            expect(load).toHaveBeenCalledOnce()
+        })
+
+        it("keeps the native stream audible when a spatial cue cannot resume Web Audio", async () => {
+            const { context } = installAudioContext()
+            context.resume.mockRejectedValue(
+                new DOMException("Gesture required", "NotAllowedError")
+            )
+            const { audio, load } = createElement(1)
+            const backend = createBackend({ current: audio })
+            backend.setSource("https://cdn.test/current.mp3")
+            await backend.play()
+            Object.defineProperty(audio, "paused", { configurable: true, value: false })
+            backend.setPos(-2, 0, 1)
+            await vi.waitFor(() => expect(context.resume).toHaveBeenCalled())
+            expect(load).not.toHaveBeenCalled()
+            expect(audio.pause).not.toHaveBeenCalled()
+            expect(context.createMediaElementSource).not.toHaveBeenCalled()
         })
     })
 
@@ -203,8 +248,10 @@ describe("HybridAudioBackend", () => {
             expect(session.type).toBe("playback")
             expect(context.resume).toHaveBeenCalled()
             expect(context.createMediaElementSource).toHaveBeenCalledWith(audio)
-            // No 3D panner unless asked: element → stereo → gain.
-            expect(sources[0].connect).toHaveBeenCalledWith(stereos[0])
+            // The centered stream reaches stereo with its original channels.
+            expect(context.createPanner).not.toHaveBeenCalled()
+            expect(sources[0].connect).toHaveBeenCalledWith(gains[0])
+            expect(gains[1].connect).toHaveBeenCalledWith(stereos[0])
             expect(gains[0].gain.value).toBeCloseTo(0.3)
             backend.setOutputGain(0.5)
             expect(gains[0].gain.value).toBeCloseTo(0.15)

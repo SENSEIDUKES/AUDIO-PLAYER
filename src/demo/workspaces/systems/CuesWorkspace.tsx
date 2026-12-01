@@ -561,7 +561,9 @@ function CueConsole({
                                         <strong>{item.command}</strong> ·{" "}
                                         {item.handledBy === "host"
                                             ? "needs host integration"
-                                            : "applied by useNarrativeCueController"}{" "}
+                                            : item.handledBy === "controller"
+                                              ? "applied by useNarrativeCueController"
+                                              : "applied by the cue runtime"}{" "}
                                         — {item.summary}
                                     </Note>
                                 ))

@@ -1,11 +1,25 @@
 # Spatial Audio Implementation Guide
 
-> **Public integration status:** spatial controls live on the advanced
-> `AudioBackend` contract. `AudioPlayer` and `useAudioPlayer` let a host select
-> `audioBackend="webaudio"` and inspect `getBackendInfo()`, but they do not expose
-> a mutable `engine.backend` property. Do not cast an engine to reach backend
-> internals. A host that needs runtime spatial control must own an advanced
-> backend integration and pass its `AudioBackend` to its spatial-control code.
+Faces can control the current track through `useAudioSession()`. Standalone players
+use the same controls on `useAudioPlayer()`. Both expose the requested balance
+(`stereo`), target position (`pos`), and `liteMode`.
+
+```tsx
+function PlaceVoice() {
+    const session = useAudioSession()
+    return (
+        <button disabled={!session.spatialSupported} onClick={() => session.setPos(-2, 0, -1)}>
+            Move voice to the left
+        </button>
+    )
+}
+```
+
+Call the setters from control or cue handlers. `setPos(0, 0, 0)` restores the
+original stereo channels and disconnects the 3D processor after the fade.
+Use `setStereo(-1…1)` for independent balance when
+`getBackendInfo().capabilities.stereoPanning` is true. A session-wide `spatial.pan` story cue can
+also supply `durationMs` to move over a longer interval.
 
 ## Overview
 
@@ -36,7 +50,7 @@ SAP (SeiHouse Audio Player) now includes comprehensive spatial audio support mod
 - All spatial audio features available
 - Dedicated stereo pan requires `getInfo().capabilities.stereoPanning` to be true.
   Older browsers without `StereoPannerNode` still support 3D pan and lite-mode
-  changes through a direct panner-to-gain connection.
+  changes through the 3D path.
 - Default panning model: **HRTF** (high-quality 3D)
 - Lite mode uses **equalpower** (simpler, lower CPU)
 
@@ -168,7 +182,7 @@ backend.destroy()
 The factory's facade keeps spatial calls bound to the active implementation.
 After runtime HTML5 fallback, `supportsSpatial()` and `stereoPanning` are false;
 spatial setters follow the HTML5 no-op contract. Recheck capabilities after
-playback starts. A normal engine or session exposes status, not these controls.
+playback starts. The advanced backend also exposes orientation, distance and cone settings.
 
 For host code receiving an already-owned backend:
 

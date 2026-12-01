@@ -178,7 +178,7 @@ export interface AudioBackend {
     // These methods control spatial audio behavior. HTML5 backend returns
     // false/no-ops; WebAudioBackend provides full implementation.
 
-    /** Returns true if this backend supports spatial audio (webaudio only). */
+    /** Returns true if this backend supports spatial audio for the current route. */
     supportsSpatial(): boolean
 
     /** Set stereo pan from -1 (left) to 1 (right). */
@@ -186,8 +186,8 @@ export interface AudioBackend {
     /** Get current stereo pan value. */
     getStereo(): number
 
-    /** Set 3D position of the audio source. */
-    setPos(x: number, y: number, z: number): void
+    /** Move the source over durationMs (15 ms minimum). The origin bypasses 3D. */
+    setPos(x: number, y: number, z: number, durationMs?: number): void
     /** Get current 3D position [x, y, z]. */
     getPos(): [number, number, number]
 
