@@ -327,7 +327,14 @@ try {
     if (typeof commonJsExports.NarrativeFace !== "function") {
         throw new Error("CommonJS package export did not load the narrator face")
     }
-    // The v4 music faces are archived (archive/faces-v4) and must not ship.
+    if (
+        typeof commonJsExports.VaultRowPlayer !== "object" &&
+        typeof commonJsExports.VaultRowPlayer !== "function"
+    ) {
+        throw new Error("CommonJS package export did not load the compact face")
+    }
+    // The other v4 music faces are still archived (archive/faces-v4) and must
+    // not ship. VaultRowPlayer was restored as the base for the compact face.
     for (const archived of [
         "AudioPlayer",
         "default",
@@ -335,7 +342,6 @@ try {
         "SeaCardPlayer",
         "StickyBottomPlayer",
         "MiniSidebarPlayer",
-        "VaultRowPlayer",
     ]) {
         if (archived in commonJsExports) {
             throw new Error(`Archived face ${archived} is still exported`)

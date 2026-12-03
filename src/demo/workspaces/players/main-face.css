@@ -1,0 +1,67 @@
+/* The main face space: a list of compact faces, and the universal controller
+   that appears once a row is tapped. The rows carry their own styles
+   (vault-row.css); this file only lays out the page around them. */
+.wk-mf {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+}
+.wk-mf__list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.wk-mf__hint {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--lab-text-faint);
+}
+
+/* The universal controller stand-in: a translucent bar pinned to the bottom
+   of the stage while the list scrolls under it. */
+.wk-mf__controller {
+    position: sticky;
+    bottom: 12px;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 8px;
+    padding: 6px;
+    border: 1px solid var(--lab-border);
+    border-radius: 14px;
+    background: rgba(5, 5, 5, 0.72);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    backdrop-filter: blur(18px) saturate(140%);
+}
+.wk-mf__controller .wk-test-controls {
+    border: 0;
+    padding: 8px;
+}
+
+.wk-mf__chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    padding: 4px 10px;
+    border: 1px solid var(--lab-border);
+    border-radius: 999px;
+    font-size: 12.5px;
+}
+
+/* Phones: the list is the shell's full-bleed stage (AGENTS.md › Mobile
+   Viewport Architecture Rule). It fills the space between the top bar and the
+   dock and scrolls inside itself, with the controller pinned over its bottom. */
+@media (max-width: 760px), (max-height: 500px) {
+    .wk-shell .wk-mf {
+        flex: 1;
+        align-content: start;
+        min-height: 0;
+        padding: 12px var(--wk-shell-gutter, 16px);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+}

@@ -17,11 +17,13 @@ describe("Workshop catalog", () => {
         ])
     })
 
-    it("leads the Player tab with the blank New player stage", () => {
-        const [first, second] = entriesForCategory("player")
+    it("leads the Player tab with the blank New player stage, then the compact face and its menu", () => {
+        const [first, second, third, fourth] = entriesForCategory("player")
         expect(first.id).toBe("new-player")
         expect(entryTarget(first)).toEqual({ workspace: "new-player" })
-        expect(second.id).toBe("narrative-face")
+        expect(second.id).toBe("main-face")
+        expect(third.id).toBe("menus-controller")
+        expect(fourth.id).toBe("narrative-face")
     })
 
     it("opens the Reader mixer from the Novels tab", () => {

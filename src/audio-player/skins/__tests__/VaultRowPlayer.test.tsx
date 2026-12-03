@@ -50,6 +50,18 @@ describe("VaultRowPlayer — action surface", () => {
     })
 })
 
+describe("VaultRowPlayer — compact face", () => {
+    it("is one tap target with no play button of its own", () => {
+        const html = render(<VaultRowPlayer track={TRACK} />)
+        expect(html).toContain("ap-vr__select")
+        // The only track in the queue is the current one, paused: the row says
+        // so, but offers no control for it.
+        expect(html).toContain('aria-label="Angel Numbers, paused"')
+        expect(html).not.toContain("ap-vr__play")
+        expect(html).not.toContain("ap-btn--play")
+    })
+})
+
 describe("VaultRowPlayer — classification color", () => {
     it("renders a labeled category chip (not a bare dot) for a known category", () => {
         const html = render(<VaultRowPlayer track={{ ...TRACK, vaultCategory: "beat" }} />)

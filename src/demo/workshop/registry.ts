@@ -18,6 +18,14 @@ export const WORKSPACES: Readonly<Record<string, Workspace>> = {
         () => import("../workspaces/players/NewPlayerWorkspace"),
         (m) => m.NewPlayerWorkspace
     ),
+    "main-face": load(
+        () => import("../workspaces/players/MainFaceWorkspace"),
+        (m) => m.MainFaceWorkspace
+    ),
+    "menus-controller": load(
+        () => import("../workspaces/systems/MenusControllerWorkspace"),
+        (m) => m.MenusControllerWorkspace
+    ),
     "narrative-face": load(
         () => import("../workspaces/players/ReaderFaceWorkspace"),
         (m) => m.ReaderFaceWorkspace
