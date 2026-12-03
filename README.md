@@ -104,6 +104,12 @@ types. The engine, `AudioSessionProvider` and its hooks, plugins, cues, the
 narrative engines, the reader mixer, and `NarrativeFace` are unchanged. Until
 the new face ships, build controls on `useAudioSession` as shown below.
 
+The next release brings `VaultRowPlayer` back as the base for the new
+**compact face**. It no longer has a play button or any other playback
+control: tapping a row starts that song in the shared session and calls
+`onSelect`, so the host can show the universal controller, which owns play,
+pause, skip and seek. Its action button and radial menu are unchanged.
+
 The **4.0.0** package moves `ReaderMixerPanel` and its label/prop exports to the
 ESM-only `@seihouse/audio-player/reader-ui` entry, rebuilt with the approved
 universal `@seihouse/ui` **0.10.1** used by SEN. Panel hosts need React 19,

@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react"
+import { memo, useId, useMemo } from "react"
 import type { CSSProperties } from "react"
 import type { AudioPlayerTheme, Track } from "../types"
 import { useAudioSession } from "../session/AudioSessionContext"
@@ -15,8 +15,7 @@ import type { ArcMenuEntitlements } from "../menu/canonicalActions"
 import type { WorkspaceRoute } from "../components/workspace/workspaceRoutes"
 import { getVaultCategoryMeta } from "./vaultCategories"
 import { buildThemeVars } from "./themeVars"
-import { PauseIcon, PlayIcon, SpinnerIcon } from "./icons"
-import "./skins.css"
+import "./vault-row.css"
 
 export interface VaultRowPlayerProps extends AudioPlayerTheme {
     /** The track this row represents. */
@@ -60,6 +59,13 @@ export interface VaultRowPlayerProps extends AudioPlayerTheme {
      * for the list. Without it those leaves are pruned rather than rendered dead.
      */
     onOpenWorkspace?: (route: WorkspaceRoute) => void
+    /**
+     * Called when the row is tapped. The row has no playback controls of its
+     * own: a tap starts this track in the shared session (unless it is already
+     * the current track) and tells the host, which shows the universal
+     * controller. Play, pause, skip and seek all live on that controller.
+     */
+    onSelect?: (track: Track) => void
     className?: string
     style?: CSSProperties
 }
@@ -78,21 +84,22 @@ const VAULT_ROW_CAPABILITIES: ArcCommandHost["capabilities"] = Object.freeze({
 const SHOW_VAULT_ACTION = faceSupportsAction("vaultRow")
 
 /**
- * A slim Vault list row. Each row controls the shared session: pressing play
- * starts this track in the one global engine (jumping if it's already queued,
- * else appending). When this row is the active track its play button mirrors the
- * global play state — so it stays in sync with every other skin.
+ * The compact face: a slim list row, restored from the v4 Vault face as the base
+ * for the new compact face. It has **no playback controls**. Tapping the row
+ * starts this track in the one shared session (or leaves it alone if it is
+ * already the current track) and calls `onSelect`, so the host can show the
+ * universal controller, which owns play, pause, skip and seek for every face.
+ * When this row is the current track it shows that it is playing and how far
+ * in it is, but never offers a control for it.
  *
- * Capability-driven (`PLAYER_FACE_CAPABILITIES.vaultRow`, CompactPlayer family):
- * the most compact face. `supportsSEICanvas: false` and
- * `supportsScrubberCanvas: false` — a list row mounts **no** scrubber of its own;
- * seeking lives on the shared StickyBottom master scrubber that follows the
- * active song.
+ * Capability-driven (`PLAYER_FACE_CAPABILITIES.vaultRow`, compact family):
+ * `supportsSEICanvas: false` and `supportsScrubberCanvas: false`, so a row
+ * mounts no scrubber of its own.
  *
  * Its action button carries SAP's canonical hierarchy by default, with one
  * capability difference in each direction: no Canvas leaf (it can't host the
  * canvas), plus the Vault arm (it genuinely represents a vault-managed track).
- * A host owns that composition though — pass `actions` (e.g.
+ * A host owns that composition though: pass `actions` (e.g.
  * `buildVaultTrackArcActions()`) for its own menu, or `menuProfile` to pick from
  * the canonical categories. Visual identity comes from the track's
  * `vaultCategory` (accent color + status label), not per-row artwork, keeping
@@ -108,6 +115,7 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
     entitlements,
     commands,
     onOpenWorkspace,
+    onSelect,
     className,
     style,
     ...theme
@@ -115,13 +123,14 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
     const s = useAudioSession()
     const isActive = s.currentTrack ? sameTrack(s.currentTrack, track) : false
     const isPlayingThis = isActive && s.isPlaying
-    // Engine gates `isBuffering` to active/pending playback; scope it to this
-    // row so only the active track's button can spin.
-    const isBufferingThis = isActive && s.isBuffering
     const category = track.vaultCategory ? getVaultCategoryMeta(track.vaultCategory) : undefined
 
     const versionedTitle = formatVersionedTitle(track.title, track.versionLabel)
     const secondaryLine = formatSecondaryLine(track)
+    // The tap target's name carries the title, the explicit mark and the play
+    // state; the artist line is its description, so it isn't lost to the label.
+    const artistId = useId()
+    const spokenTitle = track.explicit ? `${versionedTitle}, explicit` : versionedTitle
 
     // The row's built-in immediate commands bind the arc's queue leaves to the
     // shared session for *this* track: Play Next inserts right after the active
@@ -153,9 +162,11 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
         [menuCapabilities]
     )
 
-    const handleToggle = () => {
-        if (isActive) s.toggle()
-        else s.playNow(track)
+    // A tap picks the song; it never pauses or skips. Those belong to the
+    // universal controller the host shows from `onSelect`.
+    const handleSelect = () => {
+        if (!isActive) s.playNow(track)
+        onSelect?.(track)
     }
 
     const themeVars = useMemo(
@@ -190,45 +201,47 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
                     {category.label}
                 </span>
             )}
-            {number !== undefined && <span className="ap-vr__num">{number}</span>}
             <button
                 type="button"
-                className="ap-btn ap-btn--play ap-vr__play ap-tap"
-                onClick={handleToggle}
+                className="ap-vr__select ap-tap"
+                onClick={handleSelect}
                 aria-label={
-                    isBufferingThis
-                        ? "Buffering audio"
-                        : isPlayingThis
-                          ? `Pause ${track.title}`
-                          : `Play ${track.title}`
+                    isActive
+                        ? `${spokenTitle}, ${isPlayingThis ? "playing" : "paused"}`
+                        : `Play ${spokenTitle}`
                 }
+                aria-describedby={secondaryLine ? artistId : undefined}
             >
-                {isBufferingThis ? <SpinnerIcon /> : isPlayingThis ? <PauseIcon /> : <PlayIcon />}
+                {number !== undefined && <span className="ap-vr__num">{number}</span>}
+                <span className="ap-vr__meta">
+                    <span className="ap-vr__title" title={versionedTitle}>
+                        <span className="ap-vr__title-text">{versionedTitle}</span>
+                        {track.explicit && <ExplicitBadge />}
+                    </span>
+                    <span className="ap-vr__artist" title={secondaryLine}>
+                        {category && (
+                            <span className="ap-vr__chip ap-vr__chip--inline">
+                                {category.label}
+                            </span>
+                        )}
+                        <span id={artistId} className="ap-vr__artist-text">
+                            {secondaryLine}
+                        </span>
+                    </span>
+                </span>
+                {isActive && (
+                    <span className="ap-vr__time" aria-hidden="true">
+                        <AudioTimeText value="currentTime" fallback={s.currentTime} />
+                    </span>
+                )}
+                {isPlayingThis && (
+                    <span className="ap-eq ap-vr__eq" aria-hidden="true">
+                        <i />
+                        <i />
+                        <i />
+                    </span>
+                )}
             </button>
-            <div className="ap-vr__meta">
-                <span className="ap-vr__title" title={versionedTitle}>
-                    <span className="ap-vr__title-text">{versionedTitle}</span>
-                    {track.explicit && <ExplicitBadge />}
-                </span>
-                <span className="ap-vr__artist" title={secondaryLine}>
-                    {category && (
-                        <span className="ap-vr__chip ap-vr__chip--inline">{category.label}</span>
-                    )}
-                    <span className="ap-vr__artist-text">{secondaryLine}</span>
-                </span>
-            </div>
-            {isActive && (
-                <span className="ap-vr__time" aria-hidden="true">
-                    <AudioTimeText value="currentTime" fallback={s.currentTime} />
-                </span>
-            )}
-            {isPlayingThis && (
-                <span className="ap-eq ap-vr__eq" aria-hidden="true">
-                    <i />
-                    <i />
-                    <i />
-                </span>
-            )}
             {SHOW_VAULT_ACTION && (
                 <ArcActionButton
                     actions={rowActions}

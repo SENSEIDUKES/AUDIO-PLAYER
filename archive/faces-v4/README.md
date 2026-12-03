@@ -23,7 +23,7 @@ file may need small updates if that code has changed since.
 
 - `AudioPlayer.tsx`: the standalone "portable" player (the old default export)
 - `skins/FullCardPlayer.tsx`, `SeaCardPlayer.tsx`, `StickyBottomPlayer.tsx`,
-  `MiniSidebarPlayer.tsx`, `VaultRowPlayer.tsx`
+  `MiniSidebarPlayer.tsx` (`VaultRowPlayer.tsx` was restored; see below)
 - `skins/skins.css`: the shared face stylesheet (the narrator face's part now
   lives in `src/audio-player/skins/narrative-face.css`)
 - Their tests, including the menu-composition tests across faces
@@ -35,9 +35,19 @@ file may need small updates if that code has changed since.
   visuals, artwork, typography, and the property panel they shared
 - The Testing Lab (Mix & Match, app shell, mobile/error/stress/playback checks)
   and the original No Luck showcase fixture
-- The Menus & Controller and Headless Controls pages
+- The Headless Controls page (the Menus & Controller page was restored; see
+  below)
 - `workshop/catalog.ts` and `workshop/registry.ts` as they were, with the full
   notes on what each old page did
 
 The narrator face (`NarrativeFace`) was not archived. It stays in the package
 and the Workshop.
+
+## Restored
+
+- `skins/VaultRowPlayer.tsx` and its test (2026-12-03): the base for the new
+  compact face, with its play button removed. Its styles moved from
+  `skins.css` into `src/audio-player/skins/vault-row.css`. Its Workshop page is
+  now **Main face** (`?workspace=main-face`).
+- The Menus & Controller page (2026-12-03), now **Menu**
+  (`?workspace=menus-controller`), showing the menu on the compact face.

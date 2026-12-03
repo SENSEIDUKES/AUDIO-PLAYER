@@ -23,7 +23,7 @@ export const WORKSHOP_CATEGORIES: readonly WorkshopCategory[] = [
         id: "player",
         label: "Player",
         description:
-            "Where the player face is designed. The old faces are archived; the new one starts here, alongside the narrator face used for reading.",
+            "Where the player faces are designed: the compact face and its menu, the new face's blank stage, and the narrator face used for reading.",
     },
     {
         id: "novels",
@@ -87,6 +87,54 @@ export const WORKSHOP_ENTRIES: readonly WorkshopEntry[] = [
         ],
         placeholders: ["The new face hasn't been designed yet. It goes on this stage."],
         sources: ["src/demo/workspaces/players/NewPlayerWorkspace.tsx"],
+    },
+    {
+        id: "main-face",
+        category: "player",
+        title: "Main face",
+        summary:
+            "The compact face, starting from the restored Vault face: a list of song rows with no playback controls, where a tap brings up the universal controller.",
+        status: "partial",
+        working: [
+            "Song rows with their category colors, including categories you register here",
+            "A tap on a row starts that song; the row shows that it is playing and how far in",
+            "No play, pause or skip on the row itself",
+            "Each row's menu: the Vault app's own (Playback, Share, Vault, Agents) or SAP's canonical one",
+            "The stage at real widths, from a 320px phone up to desktop",
+        ],
+        placeholders: [
+            "The universal controller isn't designed yet; plain test controls stand in for it after a tap.",
+            "The row still looks like the v4 Vault face; the new compact design starts here.",
+        ],
+        sources: [
+            "src/audio-player/skins/VaultRowPlayer.tsx",
+            "src/audio-player/skins/vault-row.css",
+            "src/demo/workspaces/players/MainFaceWorkspace.tsx",
+        ],
+    },
+    {
+        id: "menus-controller",
+        category: "player",
+        title: "Menu",
+        summary:
+            "The radial menu, restored to be worked out from the beginning: what it holds, where each item goes, and the one controller its settings open in.",
+        status: "partial",
+        working: [
+            "The menu on the compact face, opening the Vault app's own menu by default",
+            "SAP's canonical menu, picking and ordering its arms, or adding a host arm",
+            "A table of every item: what it opens, and why it shows or is hidden",
+            "Every controller destination, opened directly, with what it shows today",
+            "Plugins and the Studio Scout entitlement changing what the menu holds",
+        ],
+        placeholders: [
+            "Several controller destinations are still “coming soon” screens; the route table marks which.",
+            "Vault › Tag, Rename and Radio open copy-only screens, and Playlist says “coming soon”.",
+        ],
+        sources: [
+            "src/audio-player/menu/",
+            "src/audio-player/surfaces/ArcActionButton.tsx",
+            "src/demo/workspaces/systems/MenusControllerWorkspace.tsx",
+        ],
     },
     {
         id: "narrative-face",
