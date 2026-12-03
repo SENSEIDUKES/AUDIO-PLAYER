@@ -63,8 +63,10 @@ function categoryId(label: string): string {
     return `custom-${base || "category"}`
 }
 
+type Append = ReturnType<typeof useEventLog>["append"]
+
 /** Share commands for a row's menu: Email opens a mail draft, Copy link copies the song's link. */
-function shareCommands(track: Track): ArcCommandHost["commands"] {
+function shareCommands(track: Track, append: Append): ArcCommandHost["commands"] {
     const url = track.audioFile ?? ""
     return {
         "share.email": () => {
@@ -73,7 +75,14 @@ function shareCommands(track: Track): ArcCommandHost["commands"] {
             )}&body=${encodeURIComponent(url)}`
         },
         "share.url": () => {
-            void navigator.clipboard?.writeText(url)
+            if (!navigator.clipboard) {
+                append("share.url → clipboard unavailable", "warn")
+                return
+            }
+            navigator.clipboard.writeText(url).then(
+                () => append(`share.url → link to “${track.title}” copied`, "ok"),
+                () => append("share.url → copy failed", "error")
+            )
         },
     }
 }
@@ -89,7 +98,7 @@ function CompactFaceStage({
     rowMenu: RowMenu
     studioScout: boolean
     categories: readonly string[]
-    append: ReturnType<typeof useEventLog>["append"]
+    append: Append
 }) {
     const s = useAudioSession()
     const [controllerShown, setControllerShown] = useState(false)
@@ -101,10 +110,15 @@ function CompactFaceStage({
     const rows = useMemo(
         () =>
             tracks.map((track, i) => {
-                const tagged: Track = { ...track, vaultCategory: categories[i % categories.length] }
-                return { track: tagged, commands: shareCommands(tagged) }
+                const tagged: Track = {
+                    ...track,
+                    vaultCategory: categories.length
+                        ? categories[i % categories.length]
+                        : undefined,
+                }
+                return { track: tagged, commands: shareCommands(tagged, append) }
             }),
-        [tracks, categories]
+        [tracks, categories, append]
     )
 
     const select = useCallback(

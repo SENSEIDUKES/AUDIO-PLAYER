@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react"
+import { memo, useId, useMemo } from "react"
 import type { CSSProperties } from "react"
 import type { AudioPlayerTheme, Track } from "../types"
 import { useAudioSession } from "../session/AudioSessionContext"
@@ -127,6 +127,10 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
 
     const versionedTitle = formatVersionedTitle(track.title, track.versionLabel)
     const secondaryLine = formatSecondaryLine(track)
+    // The tap target's name carries the title, the explicit mark and the play
+    // state; the artist line is its description, so it isn't lost to the label.
+    const artistId = useId()
+    const spokenTitle = track.explicit ? `${versionedTitle}, explicit` : versionedTitle
 
     // The row's built-in immediate commands bind the arc's queue leaves to the
     // shared session for *this* track: Play Next inserts right after the active
@@ -203,9 +207,10 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
                 onClick={handleSelect}
                 aria-label={
                     isActive
-                        ? `${versionedTitle}, ${isPlayingThis ? "playing" : "paused"}`
-                        : `Play ${versionedTitle}`
+                        ? `${spokenTitle}, ${isPlayingThis ? "playing" : "paused"}`
+                        : `Play ${spokenTitle}`
                 }
+                aria-describedby={secondaryLine ? artistId : undefined}
             >
                 {number !== undefined && <span className="ap-vr__num">{number}</span>}
                 <span className="ap-vr__meta">
@@ -219,7 +224,9 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
                                 {category.label}
                             </span>
                         )}
-                        <span className="ap-vr__artist-text">{secondaryLine}</span>
+                        <span id={artistId} className="ap-vr__artist-text">
+                            {secondaryLine}
+                        </span>
                     </span>
                 </span>
                 {isActive && (

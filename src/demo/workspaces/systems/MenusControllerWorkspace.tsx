@@ -39,6 +39,7 @@ import {
 import type { LogLine, ShellTab } from "../../workshop/ui"
 import { ALL_ROUTES, ROUTE_STATUS } from "../shared/routes"
 import { SessionController } from "../shared/session"
+import { TestControls } from "../shared/TestControls"
 
 /* The menu space: the radial menu (Playback, Share, Vault, Agents), restored
    from the archive so it can be worked out properly from the beginning. One
@@ -196,6 +197,7 @@ function MenuStage({
 }) {
     const s = useAudioSession()
     const [route, setRoute] = useState<WorkspaceRoute | null>(null)
+    const [controllerShown, setControllerShown] = useState(false)
     const { playNext, enqueue, pluginNames } = s
 
     const commands = useMemo<ArcCommandHost["commands"]>(
@@ -209,8 +211,14 @@ function MenuStage({
                 append(`command queue.append → Play Later “${track.title}”`, "ok")
             },
             "share.url": () => {
-                void navigator.clipboard?.writeText(track.audioFile ?? "")
-                append("command share.url → link copied", "ok")
+                if (!navigator.clipboard) {
+                    append("command share.url → clipboard unavailable", "warn")
+                    return
+                }
+                navigator.clipboard.writeText(track.audioFile ?? "").then(
+                    () => append("command share.url → link copied", "ok"),
+                    () => append("command share.url → copy failed", "error")
+                )
             },
             "track.favorite": () => append(`command track.favorite → “${track.title}”`, "ok"),
             ...(wireBookmark
@@ -256,10 +264,14 @@ function MenuStage({
                         entitlements={entitlements}
                         commands={commands}
                         onOpenWorkspace={(next) => open(next, "radial menu")}
-                        onSelect={(picked) =>
+                        onSelect={(picked) => {
+                            setControllerShown(true)
                             append(`tap “${picked.title}” → universal controller shows`)
-                        }
+                        }}
                     />
+                    {/* The row has no playback controls; after a tap the universal
+                        controller (a stand-in until it is designed) owns playback. */}
+                    {controllerShown && <TestControls label="Universal controller (stand-in)" />}
                 </Panel>
                 <Panel
                     title="Routing log"

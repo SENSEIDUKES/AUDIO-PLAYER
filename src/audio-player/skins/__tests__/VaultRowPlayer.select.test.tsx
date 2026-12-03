@@ -62,6 +62,16 @@ describe("VaultRowPlayer — no playback controls", () => {
         )
     })
 
+    it("keeps the artist line and the explicit mark in what a screen reader hears", () => {
+        render(
+            <AudioSessionProvider initialQueue={[FIRST]}>
+                <VaultRowPlayer track={{ ...SECOND, explicit: true }} />
+            </AudioSessionProvider>
+        )
+        const row = screen.getByRole("button", { name: "Play Forces, explicit" })
+        expect(row).toHaveAccessibleDescription("SENSEI")
+    })
+
     it("never pauses when the current song's row is tapped again", async () => {
         const onSelect = vi.fn()
         renderRows(onSelect)
