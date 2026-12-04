@@ -145,7 +145,14 @@ export function AudioSessionProvider({
     // AND the track identity so switching between two tracks that share the same
     // audio URL still resets currentTime/duration/buffered/error state — `src`
     // alone wouldn't change in that case.
-    const sourceKey = currentTrack ? queueSourceKey(currentIndex, currentTrack) : "empty"
+    // A source is named by its place in the queue. When a song before the
+    // current one is removed, the current song moves up a place but is still
+    // the same source, mid-play; `sourceShift` counts those moves so its name
+    // (and so its playback) carries on unchanged.
+    const [sourceShift, setSourceShift] = useState(0)
+    const sourceKey = currentTrack
+        ? queueSourceKey(currentIndex + sourceShift, currentTrack)
+        : "empty"
     const sourceKeyRef = useRef(sourceKey)
     sourceKeyRef.current = sourceKey
     const currentTrackRef = useRef(currentTrack)
@@ -359,7 +366,7 @@ export function AudioSessionProvider({
                 const nextTrack = queue[next]
                 if (
                     nextTrack &&
-                    !failedSourceKeysRef.current.has(queueSourceKey(next, nextTrack))
+                    !failedSourceKeysRef.current.has(queueSourceKey(next + sourceShift, nextTrack))
                 ) {
                     break
                 }
@@ -788,9 +795,11 @@ export function AudioSessionProvider({
                 return next
             })
 
-            // Adjust currentIndex if removal happened before the active track.
+            // Adjust currentIndex if removal happened before the active track,
+            // and keep that track's source name so it doesn't start over.
             if (index < currentIndex) {
                 setCurrentIndex((ci) => ci - 1)
+                setSourceShift((shift) => shift + 1)
             }
         },
         [queue.length, currentIndex]
