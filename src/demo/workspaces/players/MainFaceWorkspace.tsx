@@ -1,6 +1,7 @@
 import { useCallback, useId, useMemo, useState } from "react"
 import {
     AudioSessionProvider,
+    UniversalController,
     VaultRowPlayer,
     buildVaultTrackArcActions,
     getAllVaultCategories,
@@ -13,7 +14,7 @@ import type {
     VaultCategoryMeta,
     WorkspaceRoute,
 } from "../../../audio-player"
-import { TRACK_SETS, TRACK_SET_OPTIONS, isTrackSetId } from "../../data"
+import { NO_LUCK_COVER, TRACK_SETS, TRACK_SET_OPTIONS, isTrackSetId } from "../../data"
 import { useWorkspaceParam } from "../../workshop/routing"
 import {
     Button,
@@ -34,18 +35,46 @@ import {
 } from "../../workshop/ui"
 import type { ShellTab } from "../../workshop/ui"
 import { SessionController, SessionReadout } from "../shared/session"
-import { TestControls } from "../shared/TestControls"
 import "./main-face.css"
 
 /* The main face space: where the compact face is designed. It starts from the
-   v4 Vault face (VaultRowPlayer), restored as the base. The face has no
-   playback controls of its own: tapping a row starts that song and shows the
-   universal controller, which owns play, pause, skip and seek. The universal
-   controller isn't designed yet, so the plain test controls stand in for it.
-   Each row keeps its action button and menu; the menu itself has its own space
-   (Menu, `?workspace=menus-controller`). */
+   v4 Vault face (VaultRowPlayer), restored as the base, and looks like the row
+   in the Vault app: the picture square, the select box, the flat row and the
+   kind word. The face has no playback controls of its own: tapping a row
+   starts that song and shows the universal controller, which owns play, pause,
+   skip and seek. Each row keeps its action button and menu; the menu itself
+   has its own space (Menu, `?workspace=menus-controller`). */
 
 type RowMenu = "vault" | "canonical"
+/** What the rows' squares show: the SEA mark (a song with no cover, as most
+ *  Vault songs are), or a cover on every row. */
+type RowArt = "mark" | "cover"
+
+const ART_OPTIONS: ReadonlyArray<{ value: RowArt; label: string }> = [
+    { value: "mark", label: "No cover (SEA mark)" },
+    { value: "cover", label: "Song cover" },
+]
+
+function isRowArt(value: string): value is RowArt {
+    return ART_OPTIONS.some((option) => option.value === value)
+}
+
+/**
+ * Tag each song with this space's picture and a rotating category, so the
+ * color system shows. The session plays these same tagged songs, so the row
+ * and the universal controller always show the same picture and color.
+ */
+function decorateTracks(
+    tracks: readonly Track[],
+    rowArt: RowArt,
+    categories: readonly string[]
+): Track[] {
+    return tracks.map((track, i) => ({
+        ...track,
+        artwork: rowArt === "cover" ? (track.artwork ?? NO_LUCK_COVER) : undefined,
+        vaultCategory: categories.length ? categories[i % categories.length] : undefined,
+    }))
+}
 
 const SHELL_TABS: readonly ShellTab[] = [
     { id: "face", label: "Face" },
@@ -91,42 +120,53 @@ function CompactFaceStage({
     tracks,
     rowMenu,
     studioScout,
-    categories,
+    controllerShown,
+    onShowController,
     append,
 }: {
     tracks: readonly Track[]
     rowMenu: RowMenu
     studioScout: boolean
-    categories: readonly string[]
+    controllerShown: boolean
+    onShowController: () => void
     append: Append
 }) {
     const s = useAudioSession()
-    const [controllerShown, setControllerShown] = useState(false)
+    const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
     const [route, setRoute] = useState<WorkspaceRoute | null>(null)
     const entitlements = useMemo(() => ({ studioScout }), [studioScout])
     const vaultActions = useMemo(() => buildVaultTrackArcActions({ entitlements }), [entitlements])
-    // Tag rows with rotating categories so the color system shows, and build
-    // each row's commands once, so a playback tick doesn't redraw every row.
+    // Build each row's commands once, so a playback tick doesn't redraw every row.
     const rows = useMemo(
         () =>
-            tracks.map((track, i) => {
-                const tagged: Track = {
-                    ...track,
-                    vaultCategory: categories.length
-                        ? categories[i % categories.length]
-                        : undefined,
-                }
-                return { track: tagged, commands: shareCommands(tagged, append) }
-            }),
-        [tracks, categories, append]
+            tracks.map((track) => ({
+                key: track.id ?? track.title,
+                track,
+                commands: shareCommands(track, append),
+            })),
+        [tracks, append]
+    )
+
+    const toggleSelect = useCallback(
+        (track: Track) => {
+            const key = track.id ?? track.title
+            setSelected((prev) => {
+                const next = new Set(prev)
+                if (next.has(key)) next.delete(key)
+                else next.add(key)
+                return next
+            })
+            append(`select box on “${track.title}”`)
+        },
+        [append]
     )
 
     const select = useCallback(
         (track: Track) => {
-            setControllerShown(true)
+            onShowController()
             append(`tap “${track.title}” → universal controller shows`, "ok")
         },
-        [append]
+        [onShowController, append]
     )
     const openRoute = useCallback(
         (next: WorkspaceRoute) => {
@@ -139,11 +179,12 @@ function CompactFaceStage({
     return (
         <div className="wk-mf">
             <ol className="wk-mf__list" aria-label="Compact face rows">
-                {rows.map(({ track, commands }, i) => (
-                    <li key={track.id ?? track.title}>
+                {rows.map(({ key, track, commands }) => (
+                    <li key={key}>
                         <VaultRowPlayer
                             track={track}
-                            number={i + 1}
+                            selected={selected.has(key)}
+                            onToggleSelect={toggleSelect}
                             actions={rowMenu === "vault" ? vaultActions : undefined}
                             entitlements={entitlements}
                             activePluginIds={s.pluginNames}
@@ -156,10 +197,7 @@ function CompactFaceStage({
             </ol>
             {controllerShown ? (
                 <div className="wk-mf__controller">
-                    <TestControls label="Universal controller (stand-in)" />
-                    <Button variant="ghost" onClick={() => setControllerShown(false)}>
-                        Hide
-                    </Button>
+                    <UniversalController />
                 </div>
             ) : (
                 <p className="wk-mf__hint">
@@ -177,6 +215,10 @@ export function MainFaceWorkspace() {
     const trackSetId = isTrackSetId(trackSetParam) ? trackSetParam : "no-luck"
     const [widthParam, setWidth] = useWorkspaceParam("width", "auto")
     const [rowMenu, setRowMenu] = useState<RowMenu>("vault")
+    const [controllerShown, setControllerShown] = useState(false)
+    const showController = useCallback(() => setControllerShown(true), [])
+    const [artParam, setArt] = useWorkspaceParam("art", "mark")
+    const rowArt: RowArt = isRowArt(artParam) ? artParam : "mark"
     const [studioScout, setStudioScout] = useState(false)
     const [label, setLabel] = useState("Live Take")
     const [color, setColor] = useState("#e879f9")
@@ -194,6 +236,13 @@ export function MainFaceWorkspace() {
         ],
         [registered]
     )
+    const tracks = useMemo(
+        () => decorateTracks(TRACK_SETS[trackSetId].tracks, rowArt, categories),
+        [trackSetId, rowArt, categories]
+    )
+    // A new picture or category list starts a fresh session (as a new track set
+    // does), so the songs it plays carry the same picture and color as the rows.
+    const sessionKey = `${trackSetId}:${rowArt}:${categories.join("|")}`
 
     const register = () => {
         const name = label.trim()
@@ -206,7 +255,7 @@ export function MainFaceWorkspace() {
     }
 
     return (
-        <AudioSessionProvider key={trackSetId} initialQueue={TRACK_SETS[trackSetId].tracks}>
+        <AudioSessionProvider key={sessionKey} initialQueue={tracks}>
             <MobileShell tabs={SHELL_TABS}>
                 <SplitLayout
                     stage={
@@ -214,10 +263,11 @@ export function MainFaceWorkspace() {
                             <ShellPanel tab="face" fill>
                                 <WidthFrame width={parseStageWidth(widthParam)}>
                                     <CompactFaceStage
-                                        tracks={TRACK_SETS[trackSetId].tracks}
+                                        tracks={tracks}
                                         rowMenu={rowMenu}
                                         studioScout={studioScout}
-                                        categories={categories}
+                                        controllerShown={controllerShown}
+                                        onShowController={showController}
                                         append={append}
                                     />
                                 </WidthFrame>
@@ -261,6 +311,18 @@ export function MainFaceWorkspace() {
                                         options={TRACK_SET_OPTIONS}
                                         onChange={setTrackSet}
                                     />
+                                    <Segmented
+                                        label="Picture"
+                                        value={rowArt}
+                                        options={ART_OPTIONS}
+                                        onChange={setArt}
+                                    />
+                                    <Switch
+                                        label="Universal controller"
+                                        hint="Appears when you tap a row"
+                                        checked={controllerShown}
+                                        onChange={setControllerShown}
+                                    />
                                 </Panel>
                                 <Panel
                                     title="Row menu"
@@ -284,7 +346,7 @@ export function MainFaceWorkspace() {
                                 </Panel>
                                 <Panel
                                     title="Categories"
-                                    hint="A row's color and status label come from its Vault category."
+                                    hint="A row's square tint and kind word come from its Vault category."
                                 >
                                     <TextField label="Label" value={label} onChange={setLabel} />
                                     <div className="wk-field__row">
@@ -323,10 +385,11 @@ export function MainFaceWorkspace() {
                                     )}
                                 </Panel>
                                 <Note>
-                                    The base is the v4 Vault face (VaultRowPlayer). Its play button
-                                    is gone: a tap on the row starts the song, and the universal
-                                    controller does the rest. That controller isn&apos;t designed
-                                    yet, so plain test controls stand in for it. Registered
+                                    The base is the v4 Vault face (VaultRowPlayer), with the picture
+                                    square, select box and flat row the Vault app gives it. Its play
+                                    button is gone: a tap on the row starts the song, and the
+                                    universal controller does the rest. That controller isn&apos;t
+                                    designed yet, so plain test controls stand in for it. Registered
                                     categories last until this tab reloads.
                                 </Note>
                             </ShellPanel>

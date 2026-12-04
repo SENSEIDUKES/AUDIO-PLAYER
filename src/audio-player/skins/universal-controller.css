@@ -1,0 +1,219 @@
+/* The universal controller (UniversalController): the one place playback
+   lives, drawn to match the compact face. Shared control styling (ap-tap,
+   ap-spin, the progress bar) comes from the base stylesheet. */
+@import "../audio-player.css";
+
+.ap-uc {
+    box-sizing: border-box;
+    display: grid;
+    gap: 2px;
+    width: 100%;
+    min-width: 0;
+    padding: 8px 10px 4px;
+    border-radius: 16px;
+    color: var(--ap-text);
+    /* A dark glass surface with a breath of the song's own color, so the
+       controller belongs to the row that started it. */
+    background-color: color-mix(
+        in srgb,
+        var(--ap-vault-accent, var(--ap-accent)) 10%,
+        var(--ap-uc-surface, rgba(12, 12, 14, 0.88))
+    );
+    border: 1px solid color-mix(in srgb, var(--ap-text) 10%, transparent);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    backdrop-filter: blur(18px) saturate(140%);
+    font-family:
+        system-ui,
+        -apple-system,
+        "Segoe UI",
+        Roboto,
+        sans-serif;
+    animation: ap-uc-rise 0.22s ease-out;
+    container: ap-uc / inline-size;
+}
+.ap-uc *,
+.ap-uc *::before,
+.ap-uc *::after {
+    box-sizing: border-box;
+}
+@keyframes ap-uc-rise {
+    from {
+        opacity: 0;
+        transform: translateY(12px);
+    }
+}
+
+.ap-uc__main {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+.ap-square.ap-uc__art {
+    width: 40px;
+    height: 40px;
+}
+.ap-uc__meta {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.ap-uc__title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.3;
+}
+.ap-uc__title-text,
+.ap-uc__line {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.ap-uc__line {
+    font-size: 11.2px;
+    line-height: 1.3;
+    opacity: 0.55;
+}
+.ap-uc__line--error {
+    color: var(--ap-uc-error, #f87171);
+    opacity: 1;
+}
+
+.ap-uc__transport {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+}
+.ap-uc__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+    opacity: 0.85;
+    transition:
+        background-color 0.15s ease,
+        opacity 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+.ap-uc__btn:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--ap-text) 8%, transparent);
+    opacity: 1;
+}
+.ap-uc__btn:disabled {
+    opacity: 0.3;
+    cursor: default;
+}
+.ap-uc__btn:focus-visible {
+    outline: 2px solid var(--ap-vault-accent, var(--ap-accent));
+    outline-offset: 2px;
+}
+/* Play and pause carry the song's color: the one control that always matters. */
+.ap-uc__play {
+    width: 44px;
+    height: 44px;
+    margin: 0 2px;
+    background-color: var(--ap-vault-accent, var(--ap-accent));
+    color: var(--ap-play-icon);
+    opacity: 1;
+}
+.ap-uc__play:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--ap-vault-accent, var(--ap-accent)) 85%, #fff);
+}
+.ap-uc__play svg {
+    width: 20px;
+    height: 20px;
+}
+
+/* The position line: the shared progress bar, slimmed to sit under the song
+   and colored by it. */
+.ap-uc__seek {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+}
+.ap-uc__time {
+    min-width: 30px;
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.6;
+}
+.ap-uc__time:last-child {
+    text-align: right;
+}
+.ap-uc .ap-progress {
+    height: 22px;
+    --ap-track: color-mix(in srgb, var(--ap-text) 16%, transparent);
+}
+.ap-uc .ap-progress__track,
+.ap-uc .ap-progress__buffered,
+.ap-uc .ap-progress__fill {
+    height: 3px;
+    border-radius: 2px;
+    box-shadow: none;
+}
+.ap-uc .ap-progress__buffered,
+.ap-uc .ap-progress__fill {
+    background: var(--ap-vault-accent, var(--ap-progress));
+}
+.ap-uc .ap-progress__thumb {
+    width: 11px;
+    height: 11px;
+    background-color: var(--ap-vault-accent, var(--ap-accent));
+}
+
+/* Wider hosts get a larger square and more air between the parts. */
+@container ap-uc (min-width: 520px) {
+    .ap-square.ap-uc__art {
+        width: 48px;
+        height: 48px;
+    }
+    .ap-uc__main {
+        gap: 14px;
+    }
+    .ap-uc__title {
+        font-size: 15px;
+    }
+}
+
+/* Narrow hosts: the transport tightens so the title keeps some room. */
+@container ap-uc (max-width: 300px) {
+    .ap-uc__btn {
+        width: 34px;
+        height: 34px;
+    }
+    .ap-uc__play {
+        width: 40px;
+        height: 40px;
+    }
+    .ap-square.ap-uc__art {
+        width: 34px;
+        height: 34px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ap-uc {
+        animation: none;
+    }
+    .ap-uc__btn {
+        transition: none;
+    }
+}

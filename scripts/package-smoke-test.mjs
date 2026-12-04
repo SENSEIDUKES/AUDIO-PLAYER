@@ -333,6 +333,12 @@ try {
     ) {
         throw new Error("CommonJS package export did not load the compact face")
     }
+    if (
+        typeof commonJsExports.UniversalController !== "object" &&
+        typeof commonJsExports.UniversalController !== "function"
+    ) {
+        throw new Error("CommonJS package export did not load the universal controller")
+    }
     // The other v4 music faces are still archived (archive/faces-v4) and must
     // not ship. VaultRowPlayer was restored as the base for the compact face.
     for (const archived of [

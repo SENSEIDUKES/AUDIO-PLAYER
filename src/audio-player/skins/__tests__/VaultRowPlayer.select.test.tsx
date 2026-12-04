@@ -91,4 +91,81 @@ describe("VaultRowPlayer — no playback controls", () => {
             "true"
         )
     })
+
+    it("toggles the select box without starting the song", async () => {
+        const onSelect = vi.fn()
+        const onToggleSelect = vi.fn()
+        const play = vi.mocked(window.HTMLMediaElement.prototype.play)
+        render(
+            <AudioSessionProvider initialQueue={[FIRST, SECOND]}>
+                <VaultRowPlayer
+                    track={SECOND}
+                    onSelect={onSelect}
+                    onToggleSelect={onToggleSelect}
+                />
+            </AudioSessionProvider>
+        )
+        play.mockClear()
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole("button", { name: "Select Forces" }))
+        })
+
+        expect(onToggleSelect).toHaveBeenCalledWith(SECOND)
+        expect(onSelect).not.toHaveBeenCalled()
+        expect(play).not.toHaveBeenCalled()
+        expect(document.querySelector(".ap-vr")).not.toHaveAttribute("aria-current")
+    })
+})
+
+describe("VaultRowPlayer — picture square fallbacks", () => {
+    afterEach(() => cleanup())
+
+    it("falls back to the mark when the song's artwork fails, then to the tinted square", () => {
+        render(
+            <AudioSessionProvider initialQueue={[FIRST]}>
+                <VaultRowPlayer track={{ ...SECOND, artwork: "https://example.com/missing.jpg" }} />
+            </AudioSessionProvider>
+        )
+        const cover = document.querySelector(".ap-square__img")
+        expect(cover).not.toBeNull()
+        fireEvent.error(cover!)
+
+        const mark = document.querySelector(".ap-square__mark")
+        expect(document.querySelector(".ap-square__img")).toBeNull()
+        expect(mark).not.toBeNull()
+        fireEvent.error(mark!)
+
+        expect(document.querySelector(".ap-vr__art img")).toBeNull()
+        expect(document.querySelector(".ap-vr__art")).not.toBeNull()
+    })
+})
+
+describe("VaultRowPlayer — notes", () => {
+    afterEach(() => {
+        cleanup()
+    })
+
+    function notesShown(): string[] {
+        return Array.from(document.querySelectorAll(".ap-vr__decision")).map(
+            (el) => el.textContent ?? ""
+        )
+    }
+
+    it("keeps repeated notes and drops the old ones when the list changes", () => {
+        const track: Track = { ...FIRST, vaultCategory: "mix" }
+        const { rerender } = render(
+            <AudioSessionProvider initialQueue={[track]}>
+                <VaultRowPlayer track={track} notes={["Hook", "Hook", "Radio"]} />
+            </AudioSessionProvider>
+        )
+        expect(notesShown()).toEqual(["Mix", "Hook", "Hook", "Radio"])
+
+        rerender(
+            <AudioSessionProvider initialQueue={[track]}>
+                <VaultRowPlayer track={track} notes={["Radio", "Hook"]} />
+            </AudioSessionProvider>
+        )
+        expect(notesShown()).toEqual(["Mix", "Radio", "Hook"])
+    })
 })

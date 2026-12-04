@@ -63,11 +63,12 @@ describe("VaultRowPlayer — compact face", () => {
 })
 
 describe("VaultRowPlayer — classification color", () => {
-    it("renders a labeled category chip (not a bare dot) for a known category", () => {
+    it("names the category in its own color on the row's second line, not as a chip", () => {
         const html = render(<VaultRowPlayer track={{ ...TRACK, vaultCategory: "beat" }} />)
-        expect(html).toContain("ap-vr__chip")
-        expect(html).toContain("Beat")
-        // The old empty dot element is removed.
+        expect(html).toContain("ap-vr__decisions")
+        expect(html).toContain('class="ap-vr__decision ap-vr__kind">Beat</span>')
+        // The boxed chips and the old dot are gone.
+        expect(html).not.toContain("ap-vr__chip")
         expect(html).not.toContain("ap-vr__cat")
     })
 
@@ -77,19 +78,67 @@ describe("VaultRowPlayer — classification color", () => {
         expect(html.toLowerCase()).toContain("--ap-vault-accent:#22d3a6")
     })
 
-    it("omits the chip for an uncategorized track", () => {
+    it("draws no second line for an uncategorized track with no notes", () => {
         const html = render(<VaultRowPlayer track={TRACK} />)
-        expect(html).not.toContain("ap-vr__chip")
+        expect(html).not.toContain("ap-vr__decisions")
     })
 
-    it("renders both chip placements (lead for desktop, inline for mobile) so the title keeps its line", () => {
-        const html = render(<VaultRowPlayer track={{ ...TRACK, vaultCategory: "beat" }} />)
-        // Leading pill (wide rows) + inline chip on the artist line (narrow rows);
-        // a container query shows exactly one at a time.
-        expect(html).toContain("ap-vr__chip--lead")
-        expect(html).toContain("ap-vr__chip--inline")
-        // Artist text lives in its own truncating wrapper alongside the inline chip.
-        expect(html).toContain("ap-vr__artist-text")
+    it("puts the host's notes after the kind word", () => {
+        const html = render(
+            <VaultRowPlayer
+                track={{ ...TRACK, vaultCategory: "mix" }}
+                notes={["Vault Radio", "Hook"]}
+            />
+        )
+        const kind = html.indexOf(">Mix</span>")
+        const radio = html.indexOf(">Vault Radio</span>")
+        const hook = html.indexOf(">Hook</span>")
+        expect(kind).toBeGreaterThan(-1)
+        expect(radio).toBeGreaterThan(kind)
+        expect(hook).toBeGreaterThan(radio)
+    })
+})
+
+describe("VaultRowPlayer — picture square", () => {
+    it("shows the SEA mark on the tinted square when the song has no artwork", () => {
+        const html = render(<VaultRowPlayer track={TRACK} />)
+        expect(html).toContain("ap-vr__art")
+        expect(html).toContain("ap-square__mark")
+        expect(html).toContain("SEA%20LOGO.png")
+        expect(html).not.toContain("ap-square__img")
+    })
+
+    it("shows the song's own artwork when it has some", () => {
+        const html = render(
+            <VaultRowPlayer track={{ ...TRACK, artwork: "https://example.com/cover.jpg" }} />
+        )
+        expect(html).toContain("ap-square--cover")
+        expect(html).toContain('src="https://example.com/cover.jpg"')
+        expect(html).not.toContain("ap-square__mark")
+    })
+
+    it("keeps the tinted square alone when the host turns the mark off", () => {
+        const html = render(<VaultRowPlayer track={TRACK} artworkMark={null} />)
+        expect(html).toContain("ap-vr__art")
+        expect(html).not.toContain("<img")
+    })
+})
+
+describe("VaultRowPlayer — select box", () => {
+    it("has no select box unless the host asks for one", () => {
+        const html = render(<VaultRowPlayer track={TRACK} />)
+        expect(html).not.toContain("ap-vr__check")
+    })
+
+    it("shows the select box and its state when the host keeps a selection", () => {
+        const off = render(<VaultRowPlayer track={TRACK} onToggleSelect={() => {}} />)
+        expect(off).toContain('aria-label="Select Angel Numbers"')
+        expect(off).toContain('aria-pressed="false"')
+        expect(off).not.toContain("ap-vr--selected")
+
+        const on = render(<VaultRowPlayer track={TRACK} onToggleSelect={() => {}} selected />)
+        expect(on).toContain('aria-pressed="true"')
+        expect(on).toContain("ap-vr--selected")
     })
 })
 
