@@ -5,6 +5,7 @@ import type {
     MouseEvent as ReactMouseEvent,
     PointerEvent as ReactPointerEvent,
     ReactNode,
+    TouchEvent as ReactTouchEvent,
 } from "react"
 import type { AudioPlayerTheme, Track } from "../types"
 import { useAudioSession } from "../session/AudioSessionContext"
@@ -80,6 +81,13 @@ const NO_ACTIONS: readonly FaceGridAction[] = Object.freeze([])
 /** Controls a swipe should never start on: they use sideways movement themselves. */
 const OWN_DRAG = "input, textarea, select, [role='slider'], [contenteditable='true']"
 
+/** Give a tray the room the face has left, and hide it once it has none. */
+function showTray(tray: HTMLElement | null, width: number) {
+    if (!tray) return
+    tray.style.width = `${width}px`
+    tray.classList.toggle("ap-fg__tray--shown", width > 0)
+}
+
 function trayWidth(count: number): number {
     return count > 0 ? count * (ACTION_SIZE + ACTION_GAP) : 0
 }
@@ -90,11 +98,29 @@ interface OpenRowHub {
     release: (close: () => void) => void
     closeUnless: (target: EventTarget | null) => void
     closeAll: () => void
+    /** A row has a finger on it; `letGo` drops that touch if its end is never heard. */
+    press: (letGo: () => void) => void
+    lift: (letGo: () => void) => void
+    /** A new press began somewhere, so any earlier one is over, heard or not. */
+    newPress: () => void
 }
 
 function createOpenRowHub(): OpenRowHub {
     let current: { close: () => void; row: HTMLElement } | null = null
+    let pressed: (() => void) | null = null
     return {
+        press(letGo) {
+            pressed = letGo
+        },
+        lift(letGo) {
+            if (pressed === letGo) pressed = null
+        },
+        newPress() {
+            if (!pressed) return
+            const letGo = pressed
+            pressed = null
+            letGo()
+        },
         claim(close, row) {
             if (current && current.close !== close) current.close()
             current = { close, row }
@@ -150,6 +176,8 @@ function FaceGridRow({
 }) {
     const rowRef = useRef<HTMLLIElement>(null)
     const faceRef = useRef<HTMLDivElement>(null)
+    const leadTrayRef = useRef<HTMLDivElement>(null)
+    const trailTrayRef = useRef<HTMLDivElement>(null)
     const [open, setOpen] = useState<Side | null>(null)
     const openRef = useRef<Side | null>(null)
     const drag = useRef<Drag | null>(null)
@@ -168,13 +196,21 @@ function FaceGridRow({
         [leadWidth, trailWidth]
     )
 
-    /** Move the row. Written straight to the element so a drag never waits on React. */
+    /**
+     * Move the row. Written straight onto the face and the trays, as plain
+     * values, so a drag never waits on React and where the row sits never
+     * depends on the stylesheet catching up with it.
+     */
     const paint = useCallback((x: number, armed: Side | null = null) => {
         const row = rowRef.current
-        if (!row) return
-        row.style.setProperty("--ap-fg-x", `${x}px`)
-        row.style.setProperty("--ap-fg-lead", `${Math.max(0, x)}px`)
-        row.style.setProperty("--ap-fg-trail", `${Math.max(0, -x)}px`)
+        const face = faceRef.current
+        if (!row || !face) return
+        // At rest the face has no transform at all, so it never becomes the
+        // anchor for anything a face positions against the page.
+        face.style.transform = x ? `translate3d(${x}px, 0, 0)` : ""
+        face.classList.toggle("ap-fg__face--aside", x !== 0)
+        showTray(leadTrayRef.current, Math.max(0, x))
+        showTray(trailTrayRef.current, Math.max(0, -x))
         if (armed) row.dataset.armed = armed
         else delete row.dataset.armed
     }, [])
@@ -213,6 +249,13 @@ function FaceGridRow({
 
     useEffect(() => () => hub.release(close), [hub, close])
 
+    // Drop the touch this row is following, as if it had been cancelled. The
+    // hub keeps this one callback, which reaches the newest `finishDrag`
+    // through a ref.
+    const finishDragRef = useRef<(cancelled: boolean, timeStamp: number) => void>(() => {})
+    const letGo = useCallback(() => finishDragRef.current(true, 0), [])
+    useEffect(() => () => hub.lift(letGo), [hub, letGo])
+
     // Opened from the keyboard: put focus on the first option that appeared.
     useEffect(() => {
         if (!open || focusTray.current !== open) return
@@ -248,6 +291,7 @@ function FaceGridRow({
             velocity: 0,
             rowWidth: event.currentTarget.offsetWidth,
         }
+        hub.press(letGo)
     }
 
     const onPointerMove = (event: ReactPointerEvent<HTMLLIElement>) => {
@@ -259,13 +303,13 @@ function FaceGridRow({
             const dy = event.clientY - d.startY
             // Up and down belongs to the list: let it scroll and stand aside.
             if (Math.abs(dy) > SLOP && Math.abs(dy) >= Math.abs(dx)) {
-                drag.current = null
+                finishDrag(true, event.timeStamp)
                 return
             }
             if (Math.abs(dx) < SLOP || Math.abs(dx) <= Math.abs(dy)) return
             // A closed row only moves toward a side that has options.
             if (d.base === 0 && (dx > 0 ? leadWidth === 0 : trailWidth === 0)) {
-                drag.current = null
+                finishDrag(true, event.timeStamp)
                 return
             }
             d.swiping = true
@@ -297,24 +341,36 @@ function FaceGridRow({
         return Math.abs(x) >= Math.max(tray + 56, rowWidth * 0.58) ? side : null
     }
 
-    const endDrag = (event: ReactPointerEvent<HTMLLIElement>, cancelled: boolean) => {
+    /**
+     * End the touch this row is following: rest the row where the swipe left
+     * it, or put it back if the swipe was `cancelled`. Safe to call when there
+     * is no touch, so every way a touch can end may call it.
+     */
+    const finishDrag = (cancelled: boolean, timeStamp: number) => {
         const d = drag.current
-        if (!d || d.pointerId !== event.pointerId) return
+        if (!d) return
         drag.current = null
+        hub.lift(letGo)
         if (!d.swiping) return
-        const row = event.currentTarget
-        row.classList.remove("ap-fg__row--dragging")
-        if (row.hasPointerCapture?.(event.pointerId)) row.releasePointerCapture(event.pointerId)
+        const row = rowRef.current
+        if (row) {
+            row.classList.remove("ap-fg__row--dragging")
+            try {
+                if (row.hasPointerCapture?.(d.pointerId)) row.releasePointerCapture(d.pointerId)
+            } catch {
+                // The pointer is already gone; there is nothing left to release.
+            }
+        }
+        if (cancelled) {
+            settle(openRef.current)
+            return
+        }
         // The press that ends a swipe is not a tap on the song.
         swallowClick.current = true
         setTimeout(() => {
             swallowClick.current = false
         }, 0)
 
-        if (cancelled) {
-            settle(openRef.current)
-            return
-        }
         const armed = armedSide(d.x, d.rowWidth)
         if (armed) {
             const main = (armed === "leading" ? leading : trailing)[0]
@@ -329,10 +385,23 @@ function FaceGridRow({
         }
         const tray = side === "leading" ? leadWidth : trailWidth
         // Speed toward the open position, whichever side that is.
-        const speed = event.timeStamp - d.lastT > FLICK_REST ? 0 : d.velocity
+        const speed = timeStamp - d.lastT > FLICK_REST ? 0 : d.velocity
         const outward = side === "leading" ? speed : -speed
         const opens = outward > FLICK ? true : outward < -FLICK ? false : Math.abs(d.x) > tray / 2
         settle(opens ? side : null)
+    }
+    finishDragRef.current = finishDrag
+
+    const endDrag = (event: ReactPointerEvent<HTMLLIElement>, cancelled: boolean) => {
+        if (drag.current?.pointerId !== event.pointerId) return
+        finishDrag(cancelled, event.timeStamp)
+    }
+
+    // Some phones don't always say a finger lifted in the way the row is
+    // listening for. The touch's own end always arrives, so it ends the swipe
+    // too; when the usual signal came first there is nothing left to do.
+    const onTouchEnd = (event: ReactTouchEvent<HTMLLIElement>, cancelled: boolean) => {
+        if (event.touches.length === 0) finishDrag(cancelled, event.timeStamp)
     }
 
     // A tap on the face of an open row closes it; it doesn't pick the song.
@@ -396,7 +465,11 @@ function FaceGridRow({
         actions.length > 0 && (
             // Out of reach until this side is open: the stylesheet hides the
             // tray, and these keep it from the keyboard and screen readers.
-            <div className={`ap-fg__tray ap-fg__tray--${side}`} aria-hidden={open !== side}>
+            <div
+                ref={side === "leading" ? leadTrayRef : trailTrayRef}
+                className={`ap-fg__tray ap-fg__tray--${side}`}
+                aria-hidden={open !== side}
+            >
                 {actions.map((action) => (
                     <button
                         key={action.id}
@@ -429,6 +502,13 @@ function FaceGridRow({
             onPointerMove={onPointerMove}
             onPointerUp={(event) => endDrag(event, false)}
             onPointerCancel={(event) => endDrag(event, true)}
+            // The row losing the pointer ends the swipe; a control inside it
+            // handing the pointer over to the row (as a swipe starts) does not.
+            onLostPointerCapture={(event) => {
+                if (event.target === event.currentTarget) endDrag(event, false)
+            }}
+            onTouchEnd={(event) => onTouchEnd(event, false)}
+            onTouchCancel={(event) => onTouchEnd(event, true)}
             onClickCapture={onClickCapture}
             onKeyDown={onKeyDown}
             // A mouse drag that starts on the picture is a swipe, not a
@@ -534,7 +614,11 @@ export function FaceGrid({
     // A press anywhere but the open row closes it, as does Escape from
     // anywhere (the row's own handler covers focus inside it).
     useEffect(() => {
-        const onPointerDown = (event: PointerEvent) => hub.closeUnless(event.target)
+        const onPointerDown = (event: PointerEvent) => {
+            // A second finger is not a new press; the first is still down.
+            if (event.isPrimary !== false) hub.newPress()
+            hub.closeUnless(event.target)
+        }
         document.addEventListener("pointerdown", onPointerDown, true)
         return () => document.removeEventListener("pointerdown", onPointerDown, true)
     }, [hub])

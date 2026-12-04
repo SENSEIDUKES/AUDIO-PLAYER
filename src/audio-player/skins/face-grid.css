@@ -48,8 +48,10 @@
     -webkit-touch-callout: none;
 }
 
-/* The face slides by the row's offset. At rest it has no transform at all, so
-   it never becomes the anchor for anything a face positions against the page. */
+/* The face slides aside. The grid writes where it sits straight onto the face
+   (and each tray's width onto the tray), so the row's position never waits on
+   the stylesheet. At rest the face has no transform at all, so it never becomes
+   the anchor for anything a face positions against the page. */
 .ap-fg__face {
     position: relative;
     border-radius: 12px;
@@ -57,9 +59,7 @@
         transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
         background-color 0.2s ease;
 }
-.ap-fg__row[data-open] .ap-fg__face,
-.ap-fg__row--dragging .ap-fg__face {
-    transform: translate3d(var(--ap-fg-x, 0px), 0, 0);
+.ap-fg__face--aside {
     background-color: color-mix(in srgb, var(--ap-text) 7%, transparent);
 }
 .ap-fg__row--dragging .ap-fg__face {
@@ -74,6 +74,7 @@
     position: absolute;
     top: 0;
     bottom: 0;
+    width: 0;
     display: flex;
     align-items: center;
     gap: var(--ap-fg-action-gap, 6px);
@@ -85,18 +86,15 @@
 }
 .ap-fg__tray--leading {
     left: 0;
-    width: var(--ap-fg-lead, 0px);
     padding-right: var(--ap-fg-action-gap, 6px);
 }
 /* The end's main option sits at the edge too, so its options run backward. */
 .ap-fg__tray--trailing {
     right: 0;
-    width: var(--ap-fg-trail, 0px);
     padding-left: var(--ap-fg-action-gap, 6px);
     flex-direction: row-reverse;
 }
-.ap-fg__row[data-open] .ap-fg__tray,
-.ap-fg__row--dragging .ap-fg__tray {
+.ap-fg__tray--shown {
     visibility: visible;
     transition:
         width 0.32s cubic-bezier(0.22, 1, 0.36, 1),

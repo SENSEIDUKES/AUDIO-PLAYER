@@ -35,6 +35,23 @@ function faceOf(title: string): HTMLElement {
     return rowOf(title).querySelector<HTMLElement>(".ap-vr__select")!
 }
 
+/** How far a row's face sits from its resting place, in px. */
+function offsetOf(row: HTMLElement): number {
+    const moved = /translate3d\((-?[\d.]+)px/.exec(
+        row.querySelector<HTMLElement>(".ap-fg__face")!.style.transform
+    )
+    return moved ? Number(moved[1]) : 0
+}
+
+/** Whether a row looks slid aside or mid-swipe: what a stuck row would show. */
+function looksMoved(row: HTMLElement): boolean {
+    return (
+        offsetOf(row) !== 0 ||
+        row.classList.contains("ap-fg__row--dragging") ||
+        row.querySelector(".ap-fg__face--aside, .ap-fg__tray--shown") !== null
+    )
+}
+
 /** Drag a row's face sideways (and optionally up or down), one step at a time. */
 function drag(title: string, dx: number, dy = 0, { release = true } = {}) {
     const face = faceOf(title)
@@ -126,7 +143,7 @@ describe("FaceGrid", () => {
         const row = rowOf("Forces")
         expect(row).toHaveAttribute("data-open", "leading")
         // Two options, each 56px wide with a 6px gap.
-        expect(row.style.getPropertyValue("--ap-fg-x")).toBe("124px")
+        expect(offsetOf(row)).toBe(124)
         const options = Array.from(row.querySelectorAll(".ap-fg__action")).map((el) =>
             el.getAttribute("aria-label")
         )
@@ -137,7 +154,7 @@ describe("FaceGrid", () => {
         renderGrid()
         act(() => drag("Forces", 30))
         expect(rowOf("Forces")).not.toHaveAttribute("data-open")
-        expect(rowOf("Forces").style.getPropertyValue("--ap-fg-x")).toBe("0px")
+        expect(offsetOf(rowOf("Forces"))).toBe(0)
     })
 
     it("leaves an up-and-down drag to the list's scrolling", () => {
@@ -151,7 +168,7 @@ describe("FaceGrid", () => {
         renderGrid()
         act(() => drag("Forces", -120))
         expect(rowOf("Forces")).not.toHaveAttribute("data-open")
-        expect(rowOf("Forces").style.getPropertyValue("--ap-fg-x")).toBe("")
+        expect(offsetOf(rowOf("Forces"))).toBe(0)
     })
 
     it("adds the song to the end of the queue from Play Later", () => {
@@ -189,7 +206,7 @@ describe("FaceGrid", () => {
 
         const row = rowOf("Forces")
         expect(row).toHaveAttribute("data-open", "trailing")
-        expect(row.style.getPropertyValue("--ap-fg-x")).toBe("-124px")
+        expect(offsetOf(row)).toBe(-124)
         // No icon, so each option shows its name.
         expect(screen.getByRole("button", { name: "Archive" })).toHaveTextContent("Archive")
         act(() => {
@@ -290,6 +307,80 @@ describe("FaceGrid", () => {
         })
         expect(rowOf("Forces")).toHaveAttribute("data-open", "trailing")
         expect(screen.getByRole("button", { name: "Archive" })).toHaveFocus()
+    })
+
+    /* A phone doesn't always report that a finger lifted in the way the row
+       listens for. A row must never be left looking slid aside, or deaf to the
+       next swipe, because of it. */
+    it("finishes a swipe on the touch's own end when the lift is never reported", () => {
+        renderGrid()
+        act(() => drag("Forces", 80, 0, { release: false }))
+        expect(rowOf("Forces").classList.contains("ap-fg__row--dragging")).toBe(true)
+
+        act(() => {
+            fireEvent.touchEnd(faceOf("Forces"), { touches: [], changedTouches: [] })
+        })
+        const row = rowOf("Forces")
+        expect(row).toHaveAttribute("data-open", "leading")
+        expect(offsetOf(row)).toBe(124)
+        expect(row.classList.contains("ap-fg__row--dragging")).toBe(false)
+    })
+
+    it("lets go of a swipe that never ended once another press begins", () => {
+        renderGrid()
+        act(() => drag("Forces", 80, 0, { release: false }))
+
+        // A new press somewhere else: the old one is over, heard or not.
+        act(() => {
+            fireEvent.pointerDown(document.body, {
+                pointerId: 2,
+                pointerType: "touch",
+                isPrimary: true,
+            })
+        })
+        expect(rowOf("Forces")).not.toHaveAttribute("data-open")
+        expect(looksMoved(rowOf("Forces"))).toBe(false)
+
+        // And the row still slides.
+        act(() => {
+            fireEvent.pointerDown(faceOf("Forces"), {
+                pointerId: 3,
+                pointerType: "touch",
+                clientX: 200,
+                clientY: 100,
+            })
+            for (let i = 1; i <= 8; i++) {
+                fireEvent.pointerMove(faceOf("Forces"), {
+                    pointerId: 3,
+                    pointerType: "touch",
+                    clientX: 200 + 10 * i,
+                    clientY: 100,
+                })
+            }
+            fireEvent.pointerUp(faceOf("Forces"), {
+                pointerId: 3,
+                pointerType: "touch",
+                clientX: 280,
+                clientY: 100,
+            })
+        })
+        expect(rowOf("Forces")).toHaveAttribute("data-open", "leading")
+    })
+
+    it("leaves no trace on a row once it closes", () => {
+        renderGrid()
+        act(() => drag("Forces", 80))
+        expect(looksMoved(rowOf("Forces"))).toBe(true)
+
+        // Opening another row closes it.
+        act(() => drag("Tell Me", 80))
+        expect(looksMoved(rowOf("Forces"))).toBe(false)
+        expect(rowOf("Tell Me")).toHaveAttribute("data-open", "leading")
+
+        // And it opens again afterwards.
+        act(() => drag("Forces", 80))
+        expect(rowOf("Forces")).toHaveAttribute("data-open", "leading")
+        expect(looksMoved(rowOf("Tell Me"))).toBe(false)
     })
 
     it("measures the row it is dragging", () => {

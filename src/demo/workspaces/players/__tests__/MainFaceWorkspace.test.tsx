@@ -39,3 +39,76 @@ it("shows the tapped row's category and picture in the universal controller", as
     expect(player()).toHaveAttribute("data-vault-category", firstCategory)
     expect(player().querySelector(".ap-square__img")).toHaveAttribute("src", NO_LUCK_COVER)
 })
+
+/** Open a row's options from the keyboard, as a swipe would, and return its row. */
+function openOptions(name: RegExp, key: "ArrowRight" | "ArrowLeft"): HTMLElement {
+    const face = screen.getAllByRole("button", { name })[0]
+    fireEvent.keyDown(face, { key })
+    return face.closest<HTMLElement>(".ap-fg__row")!
+}
+
+function option(row: HTMLElement, name: string): HTMLElement {
+    const found = Array.from(row.querySelectorAll<HTMLElement>(".ap-fg__action")).find(
+        (button) => button.getAttribute("aria-label") === name
+    )
+    expect(found, `the row's “${name}” option`).toBeDefined()
+    return found!
+}
+
+/* Tagging is out of the way until it is asked for: the boxes only show after
+   the shelf option, behind a swipe to the right, turns tagging on. */
+it("keeps the tagging boxes hidden until the shelf turns tagging on", async () => {
+    render(<MainFaceWorkspace />)
+    expect(screen.queryAllByRole("button", { name: /^Select / })).toHaveLength(0)
+
+    const row = openOptions(/^Angel Numbers, paused/, "ArrowRight")
+    await act(async () => {
+        fireEvent.click(option(row, "Tag songs"))
+    })
+
+    // Every row shows its box, and the row the shelf was pressed on is ticked.
+    const boxes = screen.getAllByRole("button", { name: /^Select / })
+    expect(boxes.length).toBeGreaterThan(1)
+    expect(boxes.filter((box) => box.getAttribute("aria-pressed") === "true")).toHaveLength(1)
+    expect(row.querySelector(".ap-vr__check")).toHaveAttribute("aria-pressed", "true")
+
+    // The shelf again puts the boxes away and lets the ticks go.
+    openOptions(/^Angel Numbers, paused/, "ArrowRight")
+    await act(async () => {
+        fireEvent.click(option(row, "Stop tagging"))
+    })
+    expect(screen.queryAllByRole("button", { name: /^Select / })).toHaveLength(0)
+    expect(document.querySelector(".ap-vr--selected")).toBeNull()
+})
+
+it("shares a song from the option beside the shelf", async () => {
+    const share = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { share }))
+    render(<MainFaceWorkspace />)
+
+    const row = openOptions(/^Angel Numbers, paused/, "ArrowRight")
+    await act(async () => {
+        fireEvent.click(option(row, "Share"))
+    })
+
+    expect(share).toHaveBeenCalledTimes(1)
+    expect(share.mock.calls[0][0]).toMatchObject({ title: "Angel Numbers" })
+})
+
+it("offers Add to a playlist and Delete behind a swipe to the left", async () => {
+    render(<MainFaceWorkspace />)
+    const rowsBefore = document.querySelectorAll(".ap-fg__row").length
+
+    const row = openOptions(/^Play Forces/, "ArrowLeft")
+    const names = Array.from(row.querySelectorAll(".ap-fg__tray--trailing .ap-fg__action")).map(
+        (button) => button.getAttribute("aria-label")
+    )
+    // The plus is first: it sits at the edge, where a long swipe runs it.
+    expect(names).toEqual(["Add to a playlist", "Delete"])
+
+    await act(async () => {
+        fireEvent.click(option(row, "Delete"))
+    })
+    expect(document.querySelectorAll(".ap-fg__row")).toHaveLength(rowsBefore - 1)
+    expect(row).not.toBeInTheDocument()
+})
