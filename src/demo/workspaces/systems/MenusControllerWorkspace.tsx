@@ -257,7 +257,6 @@ function MenuStage({
                 >
                     <VaultRowPlayer
                         track={track}
-                        number={2}
                         actions={actions}
                         menuProfile={menuProfile}
                         activePluginIds={pluginNames}

@@ -1,4 +1,4 @@
-import { memo, useId, useMemo } from "react"
+import { memo, useId, useMemo, useState } from "react"
 import type { CSSProperties } from "react"
 import type { AudioPlayerTheme, Track } from "../types"
 import { useAudioSession } from "../session/AudioSessionContext"
@@ -15,6 +15,7 @@ import type { ArcMenuEntitlements } from "../menu/canonicalActions"
 import type { WorkspaceRoute } from "../components/workspace/workspaceRoutes"
 import { getVaultCategoryMeta } from "./vaultCategories"
 import { buildThemeVars } from "./themeVars"
+import { SEISaveIcon } from "./seihouse-icons"
 import "./vault-row.css"
 
 export interface VaultRowPlayerProps extends AudioPlayerTheme {
@@ -66,6 +67,25 @@ export interface VaultRowPlayerProps extends AudioPlayerTheme {
      * controller. Play, pause, skip and seek all live on that controller.
      */
     onSelect?: (track: Track) => void
+    /**
+     * Shows the select box at the start of the row and calls this when it is
+     * pressed. The host keeps the selection; pass `selected` to show it.
+     * Without it the row has no select box.
+     */
+    onToggleSelect?: (track: Track) => void
+    /** Whether this row is in the host's selection. Only drawn with `onToggleSelect`. */
+    selected?: boolean
+    /**
+     * The image on the square when the track has no artwork (or its artwork
+     * fails to load), drawn on a ground tinted by the category color. Defaults
+     * to the SEA mark. Pass `null` for the tinted square alone.
+     */
+    artworkMark?: string | null
+    /**
+     * Short notes shown after the kind word on the row's second line, such as
+     * where the song was routed or its tags.
+     */
+    notes?: readonly string[]
     className?: string
     style?: CSSProperties
 }
@@ -82,6 +102,39 @@ const VAULT_ROW_CAPABILITIES: ArcCommandHost["capabilities"] = Object.freeze({
 })
 
 const SHOW_VAULT_ACTION = faceSupportsAction("vaultRow")
+
+/** SEA's mark: the square's default image when a song has no artwork. */
+const SEA_MARK_URL = "https://images.seihouse.org/SEA%20LOGO/SEA%20LOGO.png"
+
+const NO_NOTES: readonly string[] = Object.freeze([])
+
+/**
+ * The square at the start of the row. A song's own artwork fills it; without
+ * one (or if it fails to load) the mark sits on a ground tinted by the song's
+ * category color, so a long list of recovered demos still reads as a column,
+ * and the color still says what kind of song it is. If the mark fails too, the
+ * tinted ground stands on its own rather than a broken-image icon.
+ */
+function RowArtwork({ src, mark }: { src?: string; mark: string | null }) {
+    const [failed, setFailed] = useState<readonly string[]>([])
+    const shown = [src, mark].find((url): url is string => !!url && !failed.includes(url))
+    const isCover = shown !== undefined && shown === src
+    return (
+        <span className={`ap-vr__art${isCover ? " ap-vr__art--cover" : ""}`} aria-hidden="true">
+            {shown && (
+                <img
+                    key={shown}
+                    className={isCover ? "ap-vr__art-img" : "ap-vr__art-mark"}
+                    src={shown}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    onError={() => setFailed((prev) => [...prev, shown])}
+                />
+            )}
+        </span>
+    )
+}
 
 /**
  * The compact face: a slim list row, restored from the v4 Vault face as the base
@@ -101,9 +154,13 @@ const SHOW_VAULT_ACTION = faceSupportsAction("vaultRow")
  * canvas), plus the Vault arm (it genuinely represents a vault-managed track).
  * A host owns that composition though: pass `actions` (e.g.
  * `buildVaultTrackArcActions()`) for its own menu, or `menuProfile` to pick from
- * the canonical categories. Visual identity comes from the track's
- * `vaultCategory` (accent color + status label), not per-row artwork, keeping
- * long lists fast to render.
+ * the canonical categories.
+ *
+ * It looks like the row in the Vault app: a flat list row, not a boxed card.
+ * The square at the start shows the song's artwork, or the SEA mark on a ground
+ * tinted by its category color; the category's name sits in that same color on
+ * a quiet second line, with any `notes` after it. Pass `onToggleSelect` for the
+ * select box in front of the square.
  */
 export const VaultRowPlayer = memo(function VaultRowPlayer({
     track,
@@ -116,6 +173,10 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
     commands,
     onOpenWorkspace,
     onSelect,
+    onToggleSelect,
+    selected = false,
+    artworkMark = SEA_MARK_URL,
+    notes = NO_NOTES,
     className,
     style,
     ...theme
@@ -185,9 +246,19 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
         ]
     )
 
+    const rowClass = [
+        "ap-vr",
+        isActive && "ap-vr--active",
+        onToggleSelect && selected && "ap-vr--selected",
+        className,
+    ]
+        .filter(Boolean)
+        .join(" ")
+    const hasDecisions = Boolean(category) || notes.length > 0
+
     return (
         <div
-            className={`ap-vr${isActive ? " ap-vr--active" : ""}${className ? ` ${className}` : ""}`}
+            className={rowClass}
             style={{
                 ...themeVars,
                 ...(category ? ({ "--ap-vault-accent": category.color } as CSSProperties) : {}),
@@ -196,62 +267,84 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
             data-vault-category={track.vaultCategory}
             aria-current={isActive ? "true" : undefined}
         >
-            {category && (
-                <span className="ap-vr__chip ap-vr__chip--lead" title={category.label}>
-                    {category.label}
-                </span>
-            )}
-            <button
-                type="button"
-                className="ap-vr__select ap-tap"
-                onClick={handleSelect}
-                aria-label={
-                    isActive
-                        ? `${spokenTitle}, ${isPlayingThis ? "playing" : "paused"}`
-                        : `Play ${spokenTitle}`
-                }
-                aria-describedby={secondaryLine ? artistId : undefined}
-            >
-                {number !== undefined && <span className="ap-vr__num">{number}</span>}
-                <span className="ap-vr__meta">
-                    <span className="ap-vr__title" title={versionedTitle}>
-                        <span className="ap-vr__title-text">{versionedTitle}</span>
-                        {track.explicit && <ExplicitBadge />}
+            {onToggleSelect && (
+                <button
+                    type="button"
+                    className="ap-vr__check ap-tap"
+                    onClick={() => onToggleSelect(track)}
+                    aria-label={`Select ${versionedTitle}`}
+                    aria-pressed={selected}
+                >
+                    <span className="ap-vr__box">
+                        {selected && <SEISaveIcon size={11} aria-hidden="true" />}
                     </span>
-                    <span className="ap-vr__artist" title={secondaryLine}>
-                        {category && (
-                            <span className="ap-vr__chip ap-vr__chip--inline">
-                                {category.label}
+                </button>
+            )}
+            <RowArtwork src={track.artwork} mark={artworkMark} />
+            <div className="ap-vr__body">
+                <div className="ap-vr__main">
+                    <button
+                        type="button"
+                        className="ap-vr__select ap-tap"
+                        onClick={handleSelect}
+                        aria-label={
+                            isActive
+                                ? `${spokenTitle}, ${isPlayingThis ? "playing" : "paused"}`
+                                : `Play ${spokenTitle}`
+                        }
+                        aria-describedby={secondaryLine ? artistId : undefined}
+                    >
+                        {number !== undefined && <span className="ap-vr__num">{number}</span>}
+                        <span className="ap-vr__meta">
+                            <span className="ap-vr__title" title={versionedTitle}>
+                                <span className="ap-vr__title-text">{versionedTitle}</span>
+                                {track.explicit && <ExplicitBadge />}
+                            </span>
+                            {secondaryLine && (
+                                <span className="ap-vr__artist" title={secondaryLine}>
+                                    <span id={artistId} className="ap-vr__artist-text">
+                                        {secondaryLine}
+                                    </span>
+                                </span>
+                            )}
+                        </span>
+                        {isActive && (
+                            <span className="ap-vr__time" aria-hidden="true">
+                                <AudioTimeText value="currentTime" fallback={s.currentTime} />
                             </span>
                         )}
-                        <span id={artistId} className="ap-vr__artist-text">
-                            {secondaryLine}
-                        </span>
-                    </span>
-                </span>
-                {isActive && (
-                    <span className="ap-vr__time" aria-hidden="true">
-                        <AudioTimeText value="currentTime" fallback={s.currentTime} />
-                    </span>
+                        {isPlayingThis && (
+                            <span className="ap-eq ap-vr__eq" aria-hidden="true">
+                                <i />
+                                <i />
+                                <i />
+                            </span>
+                        )}
+                    </button>
+                    {SHOW_VAULT_ACTION && (
+                        <ArcActionButton
+                            actions={rowActions}
+                            commands={rowCommands}
+                            capabilities={rowCapabilities}
+                            onOpenWorkspace={onOpenWorkspace}
+                            ariaLabel={`Actions for ${track.title}`}
+                            className="ap-vr__action"
+                        />
+                    )}
+                </div>
+                {hasDecisions && (
+                    <p className="ap-vr__decisions">
+                        {category && (
+                            <span className="ap-vr__decision ap-vr__kind">{category.label}</span>
+                        )}
+                        {notes.map((note) => (
+                            <span key={note} className="ap-vr__decision">
+                                {note}
+                            </span>
+                        ))}
+                    </p>
                 )}
-                {isPlayingThis && (
-                    <span className="ap-eq ap-vr__eq" aria-hidden="true">
-                        <i />
-                        <i />
-                        <i />
-                    </span>
-                )}
-            </button>
-            {SHOW_VAULT_ACTION && (
-                <ArcActionButton
-                    actions={rowActions}
-                    commands={rowCommands}
-                    capabilities={rowCapabilities}
-                    onOpenWorkspace={onOpenWorkspace}
-                    ariaLabel={`Actions for ${track.title}`}
-                    className="ap-vr__action"
-                />
-            )}
+            </div>
         </div>
     )
 })

@@ -6,10 +6,11 @@
     gap: 12px;
     min-width: 0;
 }
+/* Rows sit flush, as in the Vault: each row's hairline separates it. */
 .wk-mf__list {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 0;
     margin: 0;
     padding: 0;
     list-style: none;

@@ -48,6 +48,9 @@ and the Workshop.
 - `skins/VaultRowPlayer.tsx` and its test (2026-12-03): the base for the new
   compact face, with its play button removed. Its styles moved from
   `skins.css` into `src/audio-player/skins/vault-row.css`. Its Workshop page is
-  now **Main face** (`?workspace=main-face`).
+  now **Main face** (`?workspace=main-face`). The archived face had no picture:
+  the Vault app drew the picture square, the select box, the flat row and the
+  kind word around it. Those moved into the face itself on 2026-12-04, and its
+  boxed card look and category chips were dropped.
 - The Menus & Controller page (2026-12-03), now **Menu**
   (`?workspace=menus-controller`), showing the menu on the compact face.

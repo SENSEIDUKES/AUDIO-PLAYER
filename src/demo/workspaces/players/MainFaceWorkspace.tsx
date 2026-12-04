@@ -13,7 +13,7 @@ import type {
     VaultCategoryMeta,
     WorkspaceRoute,
 } from "../../../audio-player"
-import { TRACK_SETS, TRACK_SET_OPTIONS, isTrackSetId } from "../../data"
+import { NO_LUCK_COVER, TRACK_SETS, TRACK_SET_OPTIONS, isTrackSetId } from "../../data"
 import { useWorkspaceParam } from "../../workshop/routing"
 import {
     Button,
@@ -38,14 +38,27 @@ import { TestControls } from "../shared/TestControls"
 import "./main-face.css"
 
 /* The main face space: where the compact face is designed. It starts from the
-   v4 Vault face (VaultRowPlayer), restored as the base. The face has no
-   playback controls of its own: tapping a row starts that song and shows the
-   universal controller, which owns play, pause, skip and seek. The universal
-   controller isn't designed yet, so the plain test controls stand in for it.
-   Each row keeps its action button and menu; the menu itself has its own space
-   (Menu, `?workspace=menus-controller`). */
+   v4 Vault face (VaultRowPlayer), restored as the base, and looks like the row
+   in the Vault app: the picture square, the select box, the flat row and the
+   kind word. The face has no playback controls of its own: tapping a row
+   starts that song and shows the universal controller, which owns play, pause,
+   skip and seek. The universal controller isn't designed yet, so the plain
+   test controls stand in for it. Each row keeps its action button and menu;
+   the menu itself has its own space (Menu, `?workspace=menus-controller`). */
 
 type RowMenu = "vault" | "canonical"
+/** What the rows' squares show: the SEA mark (a song with no cover, as most
+ *  Vault songs are), or a cover on every row. */
+type RowArt = "mark" | "cover"
+
+const ART_OPTIONS: ReadonlyArray<{ value: RowArt; label: string }> = [
+    { value: "mark", label: "No cover (SEA mark)" },
+    { value: "cover", label: "Song cover" },
+]
+
+function isRowArt(value: string): value is RowArt {
+    return ART_OPTIONS.some((option) => option.value === value)
+}
 
 const SHELL_TABS: readonly ShellTab[] = [
     { id: "face", label: "Face" },
@@ -90,18 +103,21 @@ function shareCommands(track: Track, append: Append): ArcCommandHost["commands"]
 function CompactFaceStage({
     tracks,
     rowMenu,
+    rowArt,
     studioScout,
     categories,
     append,
 }: {
     tracks: readonly Track[]
     rowMenu: RowMenu
+    rowArt: RowArt
     studioScout: boolean
     categories: readonly string[]
     append: Append
 }) {
     const s = useAudioSession()
     const [controllerShown, setControllerShown] = useState(false)
+    const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
     const [route, setRoute] = useState<WorkspaceRoute | null>(null)
     const entitlements = useMemo(() => ({ studioScout }), [studioScout])
     const vaultActions = useMemo(() => buildVaultTrackArcActions({ entitlements }), [entitlements])
@@ -112,13 +128,32 @@ function CompactFaceStage({
             tracks.map((track, i) => {
                 const tagged: Track = {
                     ...track,
+                    artwork: rowArt === "cover" ? (track.artwork ?? NO_LUCK_COVER) : undefined,
                     vaultCategory: categories.length
                         ? categories[i % categories.length]
                         : undefined,
                 }
-                return { track: tagged, commands: shareCommands(tagged, append) }
+                return {
+                    key: track.id ?? track.title,
+                    track: tagged,
+                    commands: shareCommands(tagged, append),
+                }
             }),
-        [tracks, categories, append]
+        [tracks, rowArt, categories, append]
+    )
+
+    const toggleSelect = useCallback(
+        (track: Track) => {
+            const key = track.id ?? track.title
+            setSelected((prev) => {
+                const next = new Set(prev)
+                if (next.has(key)) next.delete(key)
+                else next.add(key)
+                return next
+            })
+            append(`select box on “${track.title}”`)
+        },
+        [append]
     )
 
     const select = useCallback(
@@ -139,11 +174,12 @@ function CompactFaceStage({
     return (
         <div className="wk-mf">
             <ol className="wk-mf__list" aria-label="Compact face rows">
-                {rows.map(({ track, commands }, i) => (
-                    <li key={track.id ?? track.title}>
+                {rows.map(({ key, track, commands }) => (
+                    <li key={key}>
                         <VaultRowPlayer
                             track={track}
-                            number={i + 1}
+                            selected={selected.has(key)}
+                            onToggleSelect={toggleSelect}
                             actions={rowMenu === "vault" ? vaultActions : undefined}
                             entitlements={entitlements}
                             activePluginIds={s.pluginNames}
@@ -177,6 +213,8 @@ export function MainFaceWorkspace() {
     const trackSetId = isTrackSetId(trackSetParam) ? trackSetParam : "no-luck"
     const [widthParam, setWidth] = useWorkspaceParam("width", "auto")
     const [rowMenu, setRowMenu] = useState<RowMenu>("vault")
+    const [artParam, setArt] = useWorkspaceParam("art", "mark")
+    const rowArt: RowArt = isRowArt(artParam) ? artParam : "mark"
     const [studioScout, setStudioScout] = useState(false)
     const [label, setLabel] = useState("Live Take")
     const [color, setColor] = useState("#e879f9")
@@ -216,6 +254,7 @@ export function MainFaceWorkspace() {
                                     <CompactFaceStage
                                         tracks={TRACK_SETS[trackSetId].tracks}
                                         rowMenu={rowMenu}
+                                        rowArt={rowArt}
                                         studioScout={studioScout}
                                         categories={categories}
                                         append={append}
@@ -261,6 +300,12 @@ export function MainFaceWorkspace() {
                                         options={TRACK_SET_OPTIONS}
                                         onChange={setTrackSet}
                                     />
+                                    <Segmented
+                                        label="Picture"
+                                        value={rowArt}
+                                        options={ART_OPTIONS}
+                                        onChange={setArt}
+                                    />
                                 </Panel>
                                 <Panel
                                     title="Row menu"
@@ -284,7 +329,7 @@ export function MainFaceWorkspace() {
                                 </Panel>
                                 <Panel
                                     title="Categories"
-                                    hint="A row's color and status label come from its Vault category."
+                                    hint="A row's square tint and kind word come from its Vault category."
                                 >
                                     <TextField label="Label" value={label} onChange={setLabel} />
                                     <div className="wk-field__row">
@@ -323,10 +368,11 @@ export function MainFaceWorkspace() {
                                     )}
                                 </Panel>
                                 <Note>
-                                    The base is the v4 Vault face (VaultRowPlayer). Its play button
-                                    is gone: a tap on the row starts the song, and the universal
-                                    controller does the rest. That controller isn&apos;t designed
-                                    yet, so plain test controls stand in for it. Registered
+                                    The base is the v4 Vault face (VaultRowPlayer), with the picture
+                                    square, select box and flat row the Vault app gives it. Its play
+                                    button is gone: a tap on the row starts the song, and the
+                                    universal controller does the rest. That controller isn&apos;t
+                                    designed yet, so plain test controls stand in for it. Registered
                                     categories last until this tab reloads.
                                 </Note>
                             </ShellPanel>

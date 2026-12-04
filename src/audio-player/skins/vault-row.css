@@ -7,34 +7,35 @@
 @import "../surfaces/surfaces.css";
 
 /* ----------------------------- Vault row ----------------------------- */
-/* Classification color drives the WHOLE row (not just a dot): a solid left rail,
-   a tinted border, hover/active fills, the category chip, and the arc action
-   highlight all derive from `--ap-vault-accent` (set from `Track.vaultCategory`),
-   falling back to the theme `--ap-accent` for uncategorized rows. Tints use
-   `color-mix` so the hue stays subtle and content stays dominant. */
+/* The row as the Vault app shows it: a list row, not a boxed card. A long list
+   of songs reads as one list when each row is just a row, so there is no panel,
+   no fill and no rail. The square at the start is the one fixed edge the eye
+   follows down the list, and it carries the category: its ground is tinted by
+   `--ap-vault-accent` (set from `Track.vaultCategory`, falling back to the
+   theme `--ap-accent`), and the category's name sits in the same color on the
+   quiet second line. Hairlines and tints mix from `--ap-text`, so the row
+   follows the theme instead of assuming a dark page. */
 .ap-vr {
     box-sizing: border-box;
     display: flex;
     align-items: center;
-    gap: 12px;
+    /* Phones spend their width on the title; every gutter is a character of
+       the title you don't get to read. */
+    gap: 6px;
     width: 100%;
     min-width: 0;
-    padding: 8px 12px;
-    border-radius: 10px;
-    background-color: var(--ap-bg);
+    padding: 2px 4px 2px 0;
+    border-radius: 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--ap-text) 4%, transparent);
+    background-color: transparent;
     color: var(--ap-text);
-    border: 1px solid color-mix(in srgb, var(--ap-vault-accent, var(--ap-accent)) 24%, transparent);
-    /* Solid classification rail down the leading edge — the primary scan cue. */
-    border-left: 3px solid var(--ap-vault-accent, var(--ap-accent));
     font-family:
         system-ui,
         -apple-system,
         "Segoe UI",
         Roboto,
         sans-serif;
-    transition:
-        background-color 0.2s ease,
-        border-color 0.2s ease;
+    transition: background-color 0.15s ease;
     /* Named query container so descendants adapt fluidly to the row's own width. */
     container: ap-vr / inline-size;
 }
@@ -44,15 +45,111 @@
     box-sizing: border-box;
 }
 .ap-vr:hover {
-    background-color: color-mix(in srgb, var(--ap-vault-accent, var(--ap-accent)) 8%, var(--ap-bg));
+    background-color: color-mix(in srgb, var(--ap-text) 3%, transparent);
 }
+/* The current song: a faint wash of its own color, with the time and the
+   level bars saying it is the one playing. */
 .ap-vr--active {
-    border-color: color-mix(in srgb, var(--ap-vault-accent, var(--ap-accent)) 55%, transparent);
-    background-color: color-mix(
+    background-color: color-mix(in srgb, var(--ap-vault-accent, var(--ap-accent)) 8%, transparent);
+}
+.ap-vr--selected {
+    background-color: color-mix(in srgb, var(--ap-vault-accent, var(--ap-accent)) 12%, transparent);
+    border-bottom-color: color-mix(
         in srgb,
-        var(--ap-vault-accent, var(--ap-accent)) 14%,
-        var(--ap-bg)
+        var(--ap-vault-accent, var(--ap-accent)) 30%,
+        transparent
     );
+}
+
+/* The select box: there on every row, but it never competes with the song. */
+.ap-vr__check {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 20px;
+    min-height: 44px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+    opacity: 0.35;
+    transition: opacity 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+.ap-vr:hover .ap-vr__check,
+.ap-vr__check:focus-visible,
+.ap-vr--selected .ap-vr__check {
+    opacity: 1;
+}
+.ap-vr__check:focus-visible {
+    outline: 2px solid var(--ap-vault-accent, var(--ap-accent));
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+.ap-vr__box {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 15px;
+    height: 15px;
+    border: 1px solid color-mix(in srgb, var(--ap-text) 35%, transparent);
+    border-radius: 4px;
+}
+.ap-vr--selected .ap-vr__box {
+    border-color: var(--ap-vault-accent, var(--ap-accent));
+    color: var(--ap-vault-accent, var(--ap-accent));
+}
+
+/* The square: the song's artwork, or the mark on a ground tinted by its color. */
+.ap-vr__art {
+    position: relative;
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    /* The ground the tint mixes into is near-black, so the light mark reads on
+       any page; a host can set --ap-art-surface to its own surface color. */
+    background: linear-gradient(
+        145deg,
+        color-mix(
+            in srgb,
+            var(--ap-vault-accent, var(--ap-accent)) 36%,
+            var(--ap-art-surface, #101012)
+        ),
+        var(--ap-art-surface, #101012) 70%
+    );
+    border: 1px solid color-mix(in srgb, var(--ap-vault-accent, var(--ap-accent)) 40%, transparent);
+}
+.ap-vr__art-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.ap-vr__art-mark {
+    display: block;
+    width: 55%;
+    height: 55%;
+    object-fit: contain;
+    opacity: 0.55;
+}
+
+.ap-vr__body {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.ap-vr__main {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
 }
 .ap-vr__num {
     min-width: 20px;
@@ -62,15 +159,16 @@
     opacity: 0.5;
     flex-shrink: 0;
 }
-/* The whole row (number, title, artist, time) is one tap target that picks
+/* The title area (number, title, artist, time) is one tap target that picks
    the song. It is not a play button: the face has no playback controls, and
    play, pause, skip and seek all live on the universal controller. */
 .ap-vr__select {
     flex: 1 1 auto;
     min-width: 0;
+    min-height: 44px;
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     margin: 0;
     padding: 0;
     border: 0;
@@ -83,7 +181,7 @@
 }
 .ap-vr__select:focus-visible {
     outline: 2px solid var(--ap-vault-accent, var(--ap-accent));
-    outline-offset: 4px;
+    outline-offset: 2px;
     border-radius: 6px;
 }
 .ap-vr__meta {
@@ -91,7 +189,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 2px;
 }
 .ap-vr__title {
     display: flex;
@@ -111,14 +209,13 @@
 .ap-vr__artist {
     display: flex;
     align-items: center;
-    gap: 6px;
     min-width: 0;
-    font-size: 12px;
+    font-size: 11.2px;
     line-height: 1.3;
 }
 .ap-vr__artist-text {
     min-width: 0;
-    opacity: 0.6;
+    opacity: 0.45;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -137,77 +234,72 @@
 .ap-vr__eq i {
     background-color: var(--ap-vault-accent, var(--ap-accent));
 }
-/* Vault category identity: a labeled pill in the classification color, derived
-   from `Track.vaultCategory` (via `--ap-vault-accent`). Replaces the old subtle
-   dot so the row type is readable at a glance while scrolling. */
-.ap-vr__chip {
-    flex-shrink: 0;
-    padding: 2px 8px;
-    border-radius: 999px;
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 1.4;
-    white-space: nowrap;
-    color: var(--ap-vault-accent, var(--ap-accent));
-    background-color: color-mix(in srgb, var(--ap-vault-accent, var(--ap-accent)) 16%, transparent);
-    border: 1px solid color-mix(in srgb, var(--ap-vault-accent, var(--ap-accent)) 40%, transparent);
-}
-.ap-vr__chip--lead {
-    display: inline-flex;
-}
-/* Two placements for the same chip: a leading pill on wide rows (desktop) and a
-   compact inline chip on the artist line for narrow rows (mobile), so the title
-   never has to share its line with the chip. Exactly one shows at a time. */
-.ap-vr__chip--inline {
-    display: none;
-    font-size: 10px;
-    padding: 1px 6px;
-}
 .ap-vr__action {
     flex-shrink: 0;
 }
 
-/* Tablet / Intermediate widths (400px - 560px): shift the large lead chip
-   inline so title text gets generous breathing room while preserving the
-   track number, play button, and action wheel. */
-@container ap-vr (max-width: 560px) {
-    .ap-vr__chip--lead {
-        display: none;
+/* What kind of song it is, in the same color as its square, then any notes
+   the host passes (where it was routed, its tags). */
+.ap-vr__decisions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    margin: 0;
+    padding: 0 0 4px;
+    font-size: 9.5px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    line-height: 1.4;
+    color: color-mix(in srgb, var(--ap-text) 40%, transparent);
+}
+.ap-vr__kind {
+    color: var(--ap-vault-accent, var(--ap-accent));
+    font-weight: 600;
+}
+.ap-vr__decision::before {
+    content: "· ";
+    opacity: 0.5;
+}
+.ap-vr__decision:first-child::before {
+    content: none;
+}
+
+/* Wider rows get the Vault's desktop spacing and a larger square. */
+@container ap-vr (min-width: 600px) {
+    .ap-vr__check {
+        width: 28px;
     }
-    .ap-vr__chip--inline {
-        display: inline-flex;
+    .ap-vr__art {
+        width: 52px;
+        height: 52px;
+    }
+    .ap-vr__main {
+        gap: 10px;
     }
 }
 
-/* Mobile / Narrow containers (max-width: 420px): optimize for compact touch screens.
-   The track number and inline time step aside to maximize title + artist readability;
-   gaps and padding tighten gracefully. Seeking remains on the master transport. */
+/* Narrow rows: the number and the running time step aside so the title keeps
+   its room. The universal controller still shows the time. */
 @container ap-vr (max-width: 420px) {
-    .ap-vr__chip--inline {
-        font-size: 9.5px;
-        padding: 1px 5px;
-    }
     .ap-vr__num,
     .ap-vr__time {
         display: none;
     }
-    .ap-vr__meta {
-        gap: 2px;
-    }
     .ap-vr__title {
         font-size: 13.5px;
     }
-    .ap-vr__artist {
-        font-size: 11.5px;
-    }
 }
 
-/* Ultra-narrow embeds (sidebars / split-screen < 280px): tighten transport footprint
-   so row fits cleanly down to 220px without overflow. */
+/* Ultra-narrow embeds (sidebars / split-screen < 280px): tighten the footprint
+   so the row fits cleanly down to 220px without overflow. */
 @container ap-vr (max-width: 280px) {
     .ap-vr__action.ap-surface-btn {
         width: 34px;
         height: 34px;
+    }
+    .ap-vr__art {
+        width: 36px;
+        height: 36px;
     }
     .ap-vr__title {
         font-size: 12.5px;
@@ -220,14 +312,11 @@
     }
 }
 
-/* Viewport-level mobile fallback for narrow screens */
-@media (max-width: 480px) {
-    .ap-vr,
-    .ap-vr__select {
-        gap: 8px;
-    }
+/* The row's own gap can't follow its container, so it follows the screen, the
+   way the Vault's row does. */
+@media (min-width: 640px) {
     .ap-vr {
-        padding: 8px 10px;
+        gap: 12px;
     }
 }
 
@@ -239,6 +328,7 @@
 
 @media (prefers-reduced-motion: reduce) {
     .ap-vr,
+    .ap-vr__check,
     .ap-vr__action,
     .ap-vr__eq i {
         transition: none;

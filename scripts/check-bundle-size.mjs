@@ -11,7 +11,9 @@ const bundleLimits = {
     // explicit headroom; the CJS budget remains unchanged. The hybrid backend (streaming
     // element through Web Audio) and pitch-preserving Web Audio speed took it from 609 KiB
     // to 625 KiB (the time stretch itself is a lazy chunk); headroom stays ~10 KiB.
-    "dist/index.js": 635 * 1024,
+    // Restoring the compact face (VaultRowPlayer) and moving the Vault row's picture
+    // square, select box and kind line into it took it to ~635 KiB; headroom stays ~10 KiB.
+    "dist/index.js": 645 * 1024,
     "dist/index.cjs": 500 * 1024,
 }
 
