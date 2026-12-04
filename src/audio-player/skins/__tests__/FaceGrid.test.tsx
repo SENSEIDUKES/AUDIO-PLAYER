@@ -317,8 +317,21 @@ describe("FaceGrid", () => {
         act(() => drag("Forces", 80, 0, { release: false }))
         expect(rowOf("Forces").classList.contains("ap-fg__row--dragging")).toBe(true)
 
+        // A finger lifting somewhere else on the row is not the swipe's.
         act(() => {
-            fireEvent.touchEnd(faceOf("Forces"), { touches: [], changedTouches: [] })
+            fireEvent.touchEnd(rowOf("Forces").querySelector(".ap-vr__action")!, {
+                touches: [],
+                targetTouches: [],
+            })
+        })
+        expect(rowOf("Forces").classList.contains("ap-fg__row--dragging")).toBe(true)
+
+        // The swipe's own finger lifts, while another still rests on the screen.
+        act(() => {
+            fireEvent.touchEnd(faceOf("Forces"), {
+                touches: [{ identifier: 7, target: document.body }],
+                targetTouches: [],
+            })
         })
         const row = rowOf("Forces")
         expect(row).toHaveAttribute("data-open", "leading")

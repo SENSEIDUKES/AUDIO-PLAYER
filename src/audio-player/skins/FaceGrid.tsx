@@ -146,6 +146,8 @@ function createOpenRowHub(): OpenRowHub {
 
 interface Drag {
     pointerId: number
+    /** What the finger came down on: its touch keeps reporting there. */
+    target: EventTarget
     /** Where the pointer was when the swipe (or the wait for one) began. */
     startX: number
     startY: number
@@ -281,6 +283,7 @@ function FaceGridRow({
         const base = restFor(openRef.current)
         drag.current = {
             pointerId: event.pointerId,
+            target: event.target,
             startX: event.clientX,
             startY: event.clientY,
             base,
@@ -399,9 +402,12 @@ function FaceGridRow({
 
     // Some phones don't always say a finger lifted in the way the row is
     // listening for. The touch's own end always arrives, so it ends the swipe
-    // too; when the usual signal came first there is nothing left to do.
+    // too; when the usual signal came first there is nothing left to do. Only
+    // the swipe's own finger counts: one resting elsewhere on the screen must
+    // not hold the row, and one lifting elsewhere on the row must not end it.
     const onTouchEnd = (event: ReactTouchEvent<HTMLLIElement>, cancelled: boolean) => {
-        if (event.touches.length === 0) finishDrag(cancelled, event.timeStamp)
+        if (event.target !== drag.current?.target || event.targetTouches.length > 0) return
+        finishDrag(cancelled, event.timeStamp)
     }
 
     // A tap on the face of an open row closes it; it doesn't pick the song.
