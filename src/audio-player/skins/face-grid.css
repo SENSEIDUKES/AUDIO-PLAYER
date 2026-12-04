@@ -1,0 +1,192 @@
+/* The grid for the player's faces (FaceGrid): one scrolling list of songs
+   that behaves like the song list in a music library. It scrolls up and down
+   on its own, and a row slides sideways to show its options. The faces bring
+   their own styles; this file only lays out the list and the swipe. */
+@import "../audio-player.css";
+
+.ap-fg {
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    /* The list is its own scroller once its parent bounds its height. The
+       browser owns the scroll (momentum, rubber band), and it stops at the
+       list's ends instead of dragging the page along. */
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    /* Room under the last row for a controller the host floats over the list. */
+    padding-bottom: var(--ap-fg-end-space, 0px);
+    scroll-padding-bottom: var(--ap-fg-end-space, 0px);
+    color: var(--ap-text);
+}
+.ap-fg::-webkit-scrollbar {
+    display: none;
+}
+.ap-fg *,
+.ap-fg *::before,
+.ap-fg *::after {
+    box-sizing: border-box;
+}
+.ap-fg__list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* One row: the face, with its options waiting at either edge. Up-and-down
+   movement stays the browser's (`pan-y`), so scrolling starts under the finger
+   on any row; only a sideways drag reaches the grid. */
+.ap-fg__row {
+    position: relative;
+    overflow: hidden;
+    touch-action: pan-y;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+/* The face slides by the row's offset. At rest it has no transform at all, so
+   it never becomes the anchor for anything a face positions against the page. */
+.ap-fg__face {
+    position: relative;
+    border-radius: 12px;
+    transition:
+        transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+        background-color 0.2s ease;
+}
+.ap-fg__row[data-open] .ap-fg__face,
+.ap-fg__row--dragging .ap-fg__face {
+    transform: translate3d(var(--ap-fg-x, 0px), 0, 0);
+    background-color: color-mix(in srgb, var(--ap-text) 7%, transparent);
+}
+.ap-fg__row--dragging .ap-fg__face {
+    transition: background-color 0.2s ease;
+    will-change: transform;
+}
+
+/* The options: as wide as the space the face has left, so they grow into view
+   with the swipe instead of sliding in behind it. Hidden (and out of reach of
+   the keyboard and screen readers) until the row moves. */
+.ap-fg__tray {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--ap-fg-action-gap, 6px);
+    overflow: hidden;
+    visibility: hidden;
+    transition:
+        width 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0s linear 0.32s;
+}
+.ap-fg__tray--leading {
+    left: 0;
+    width: var(--ap-fg-lead, 0px);
+    padding-right: var(--ap-fg-action-gap, 6px);
+}
+/* The end's main option sits at the edge too, so its options run backward. */
+.ap-fg__tray--trailing {
+    right: 0;
+    width: var(--ap-fg-trail, 0px);
+    padding-left: var(--ap-fg-action-gap, 6px);
+    flex-direction: row-reverse;
+}
+.ap-fg__row[data-open] .ap-fg__tray,
+.ap-fg__row--dragging .ap-fg__tray {
+    visibility: visible;
+    transition:
+        width 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0s;
+}
+.ap-fg__row--dragging .ap-fg__tray {
+    transition: none;
+}
+
+/* One option: a pill. The first (the main one) takes whatever room a long
+   swipe opens up; the rest keep their size. */
+.ap-fg__action {
+    flex: 1 1 var(--ap-fg-action-size, 56px);
+    max-width: var(--ap-fg-action-size, 56px);
+    min-width: 0;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border: 0;
+    border-radius: 999px;
+    background-color: var(--ap-fg-action-color, var(--ap-accent));
+    color: var(--ap-fg-action-ink, var(--ap-play-icon));
+    font: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+        max-width 0.18s ease,
+        opacity 0.18s ease,
+        filter 0.15s ease;
+}
+.ap-fg__action:first-child {
+    max-width: none;
+}
+.ap-fg__action--neutral {
+    --ap-fg-action-color: color-mix(in srgb, var(--ap-text) 16%, transparent);
+    --ap-fg-action-ink: var(--ap-text);
+}
+.ap-fg__action--danger {
+    --ap-fg-action-color: #e5484d;
+    --ap-fg-action-ink: #fff;
+}
+/* A host color brings white ink unless the host sets `--ap-fg-action-ink`. */
+.ap-fg__action--custom {
+    color: var(--ap-fg-action-ink, #fff);
+}
+.ap-fg__action svg {
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+}
+.ap-fg__action-text {
+    padding: 0 6px;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.15;
+    text-align: center;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+}
+.ap-fg__action:active {
+    filter: brightness(0.85);
+}
+.ap-fg__action:focus-visible {
+    outline: 2px solid var(--ap-text);
+    outline-offset: -3px;
+}
+
+/* Swiped far enough that letting go runs the main option: it takes the whole
+   side, and the others step back. */
+.ap-fg__row[data-armed="leading"] .ap-fg__tray--leading .ap-fg__action:not(:first-child),
+.ap-fg__row[data-armed="trailing"] .ap-fg__tray--trailing .ap-fg__action:not(:first-child) {
+    max-width: 0;
+    opacity: 0;
+}
+.ap-fg__row[data-armed="leading"] .ap-fg__tray--leading .ap-fg__action:first-child,
+.ap-fg__row[data-armed="trailing"] .ap-fg__tray--trailing .ap-fg__action:first-child {
+    filter: brightness(1.12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ap-fg__face,
+    .ap-fg__tray,
+    .ap-fg__action {
+        transition: none;
+    }
+}

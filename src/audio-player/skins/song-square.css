@@ -1,6 +1,7 @@
 /* The song square shared by the compact face and the universal controller.
-   Each face sets its size through its own class; the square itself carries the
-   category tint. */
+   Each face sets its size through its own class. The square is plain: a dark
+   ground and a quiet edge, so the artwork (or the mark) is the only picture in
+   it, never a picture boxed inside a tinted frame. */
 .ap-square {
     position: relative;
     flex-shrink: 0;
@@ -11,18 +12,10 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    /* The ground the tint mixes into is near-black, so the light mark reads on
-       any page; a host can set --ap-art-surface to its own surface color. */
-    background: linear-gradient(
-        145deg,
-        color-mix(
-            in srgb,
-            var(--ap-vault-accent, var(--ap-accent)) 36%,
-            var(--ap-art-surface, #101012)
-        ),
-        var(--ap-art-surface, #101012) 70%
-    );
-    border: 1px solid color-mix(in srgb, var(--ap-vault-accent, var(--ap-accent)) 40%, transparent);
+    /* Near-black, so a mark drawn on black meets the square's own ground with
+       no seam; a host can set --ap-art-surface to its own surface color. */
+    background-color: var(--ap-art-surface, #060607);
+    border: 1px solid color-mix(in srgb, var(--ap-text, #fff) 16%, transparent);
 }
 .ap-square__img {
     display: block;
@@ -30,10 +23,11 @@
     height: 100%;
     object-fit: cover;
 }
+/* The mark fills the square the way artwork does. `contain` keeps a mark that
+   is not square whole instead of cropping it. */
 .ap-square__mark {
     display: block;
-    width: 55%;
-    height: 55%;
+    width: 100%;
+    height: 100%;
     object-fit: contain;
-    opacity: 0.55;
 }

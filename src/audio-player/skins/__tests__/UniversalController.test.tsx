@@ -65,10 +65,56 @@ describe("UniversalController", () => {
         const player = screen.getByRole("region", { name: "Player" })
         expect(player).toHaveTextContent("Angel Numbers")
         expect(player).toHaveTextContent("SENSEI")
-        // The same square as the row: no cover, so the SEA mark on the tint.
+        // The same square as the row: no cover, so the SEA mark fills it.
         expect(player.querySelector(".ap-square.ap-uc__art .ap-square__mark")).not.toBeNull()
         // The song's category color carries into the controller.
         expect(player.getAttribute("style")?.toLowerCase()).toContain("--ap-vault-accent: #22d3a6")
+    })
+
+    it("shows the song's release year under the artist", () => {
+        renderController([{ ...FIRST, releaseYear: 2026 }, SECOND])
+        const player = screen.getByRole("region", { name: "Player" })
+        expect(player.querySelector(".ap-uc__year")).toHaveTextContent("2026")
+    })
+
+    it("has no year line for a song without one", () => {
+        renderController()
+        expect(document.querySelector(".ap-uc__year")).toBeNull()
+    })
+
+    it("carries the song's action button, as its row does", () => {
+        renderController()
+        const menu = screen.getByRole("button", { name: "Actions for Angel Numbers" })
+        expect(menu).toHaveClass("ap-surface-btn", "ap-uc__action")
+        // It sits on the song's line, not among the playback controls.
+        expect(menu.closest(".ap-uc__head")).not.toBeNull()
+        expect(menu.closest(".ap-uc__transport")).toBeNull()
+    })
+
+    it("drops the action button when the host leaves the menu nothing to do", () => {
+        render(
+            <AudioSessionProvider initialQueue={[FIRST]}>
+                <UniversalController
+                    commands={{
+                        "queue.insertAfterCurrent": undefined,
+                        "queue.append": undefined,
+                    }}
+                />
+            </AudioSessionProvider>
+        )
+        expect(document.querySelector(".ap-uc__action")).toBeNull()
+    })
+
+    it("keeps the playback controls together on their own centered line", () => {
+        renderController()
+        const transport = document.querySelector(".ap-uc__transport")!
+        const names = Array.from(transport.querySelectorAll("button")).map((button) =>
+            button.getAttribute("aria-label")
+        )
+        expect(names).toEqual(["Previous song", "Play Angel Numbers", "Next song"])
+        // Its own line: after the song, before the position line.
+        expect(transport.previousElementSibling).toHaveClass("ap-uc__head")
+        expect(transport.nextElementSibling).toHaveClass("ap-uc__seek")
     })
 
     it("plays and pauses the current song", async () => {

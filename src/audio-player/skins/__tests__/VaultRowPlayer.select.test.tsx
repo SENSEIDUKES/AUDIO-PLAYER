@@ -72,6 +72,53 @@ describe("VaultRowPlayer — no playback controls", () => {
         expect(row).toHaveAccessibleDescription("SENSEI")
     })
 
+    it("adds the release year and notes to what a screen reader hears", () => {
+        render(
+            <AudioSessionProvider initialQueue={[FIRST]}>
+                <VaultRowPlayer track={{ ...SECOND, releaseYear: 2026 }} notes={["Hook"]} />
+            </AudioSessionProvider>
+        )
+        const row = screen.getByRole("button", { name: "Play Forces" })
+        expect(row).toHaveAccessibleDescription("SENSEI 2026 Hook")
+    })
+
+    it("adds the category word to what a screen reader hears", () => {
+        render(
+            <AudioSessionProvider initialQueue={[FIRST]}>
+                <VaultRowPlayer track={{ ...SECOND, releaseYear: 2026, vaultCategory: "mix" }} />
+            </AudioSessionProvider>
+        )
+        const row = screen.getByRole("button", { name: "Play Forces" })
+        expect(row).toHaveAccessibleDescription("SENSEI 2026 Mix")
+    })
+
+    it("puts the level bars before the category word while the song plays", async () => {
+        const track: Track = { ...SECOND, vaultCategory: "mix" }
+        vi.mocked(window.HTMLMediaElement.prototype.play).mockImplementation(function (
+            this: HTMLMediaElement
+        ) {
+            this.dispatchEvent(new Event("play"))
+            return Promise.resolve()
+        })
+        render(
+            <AudioSessionProvider initialQueue={[FIRST, track]}>
+                <VaultRowPlayer track={track} />
+            </AudioSessionProvider>
+        )
+        expect(document.querySelector(".ap-vr__eq")).toBeNull()
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole("button", { name: "Play Forces" }))
+        })
+
+        const bars = document.querySelector(".ap-vr__eq")
+        const kind = document.querySelector(".ap-vr__kind")
+        expect(bars).not.toBeNull()
+        expect(kind).toHaveTextContent("Mix")
+        // The bars come first: toward the middle of the row, the word at its end.
+        expect(bars!.compareDocumentPosition(kind!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
     it("never pauses when the current song's row is tapped again", async () => {
         const onSelect = vi.fn()
         renderRows(onSelect)
@@ -121,7 +168,7 @@ describe("VaultRowPlayer — no playback controls", () => {
 describe("VaultRowPlayer — picture square fallbacks", () => {
     afterEach(() => cleanup())
 
-    it("falls back to the mark when the song's artwork fails, then to the tinted square", () => {
+    it("falls back to the mark when the song's artwork fails, then to the plain square", () => {
         render(
             <AudioSessionProvider initialQueue={[FIRST]}>
                 <VaultRowPlayer track={{ ...SECOND, artwork: "https://example.com/missing.jpg" }} />
@@ -147,25 +194,25 @@ describe("VaultRowPlayer — notes", () => {
     })
 
     function notesShown(): string[] {
-        return Array.from(document.querySelectorAll(".ap-vr__decision")).map(
+        return Array.from(document.querySelectorAll(".ap-vr__detail")).map(
             (el) => el.textContent ?? ""
         )
     }
 
     it("keeps repeated notes and drops the old ones when the list changes", () => {
-        const track: Track = { ...FIRST, vaultCategory: "mix" }
+        const track: Track = { ...FIRST, vaultCategory: "mix", releaseYear: 2025 }
         const { rerender } = render(
             <AudioSessionProvider initialQueue={[track]}>
                 <VaultRowPlayer track={track} notes={["Hook", "Hook", "Radio"]} />
             </AudioSessionProvider>
         )
-        expect(notesShown()).toEqual(["Mix", "Hook", "Hook", "Radio"])
+        expect(notesShown()).toEqual(["2025", "Hook", "Hook", "Radio"])
 
         rerender(
             <AudioSessionProvider initialQueue={[track]}>
                 <VaultRowPlayer track={track} notes={["Radio", "Hook"]} />
             </AudioSessionProvider>
         )
-        expect(notesShown()).toEqual(["Mix", "Radio", "Hook"])
+        expect(notesShown()).toEqual(["2025", "Radio", "Hook"])
     })
 })

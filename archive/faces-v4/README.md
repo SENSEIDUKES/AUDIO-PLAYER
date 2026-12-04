@@ -51,6 +51,10 @@ and the Workshop.
   now **Main face** (`?workspace=main-face`). The archived face had no picture:
   the Vault app drew the picture square, the select box, the flat row and the
   kind word around it. Those moved into the face itself on 2026-12-04, and its
-  boxed card look and category chips were dropped.
+  boxed card look and category chips were dropped. Later that day the kind
+  word gave way to the song's release year and moved to the end of the row,
+  the picture square lost its category tint, and the rows moved into a grid
+  (`skins/FaceGrid.tsx`) that scrolls like a music library and lets a row
+  swipe aside for options.
 - The Menus & Controller page (2026-12-03), now **Menu**
   (`?workspace=menus-controller`), showing the menu on the compact face.

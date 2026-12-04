@@ -109,11 +109,16 @@ The next release brings `VaultRowPlayer` back as the base for the new
 control: tapping a row starts that song in the shared session and calls
 `onSelect`, so the host can show the universal controller, which owns play,
 pause, skip and seek. It looks like the Vault app's song row: a flat list row
-with a picture square (the song's artwork, or the SEA mark tinted by its
-category color), the category's name on a second line, and an optional select
-box. Its action button and radial menu are unchanged. `UniversalController` is
-the controller itself: the current song with play and pause, previous and next,
-and the position line, drawn to match the face. The host shows it after a tap.
+with a picture square (the song's artwork, or the SEA mark filling a plain dark
+square), the song's `releaseYear` on a quiet line under the artist, an optional
+select box, the category's name (Mix, Demo, Master) in its color at the end of
+the row, and its action button centered beside that. Its radial menu is
+unchanged. `UniversalController` is the controller itself: the current song
+with its year and the same action button, then play and pause, previous and
+next centered under it, and the position line, drawn to match the face. The
+host shows it after a tap. `FaceGrid` is the grid the faces sit
+in: a list that scrolls on its own like a music library's song list, where a
+row swipes right or left for options (Play Next and Play Later by default).
 
 The **4.0.0** package moves `ReaderMixerPanel` and its label/prop exports to the
 ESM-only `@seihouse/audio-player/reader-ui` entry, rebuilt with the approved

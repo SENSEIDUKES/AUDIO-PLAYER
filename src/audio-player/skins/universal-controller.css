@@ -1,7 +1,11 @@
 /* The universal controller (UniversalController): the one place playback
-   lives, drawn to match the compact face. Shared control styling (ap-tap,
-   ap-spin, the progress bar) comes from the base stylesheet. */
+   lives, drawn to match the compact face. Three lines, top to bottom: the
+   current song as its row shows it (square, title, artist, year, the action
+   button), the playback controls centered, and the position line. Shared
+   control styling (ap-tap, ap-spin, the progress bar) comes from the base
+   stylesheet and the action button from the surfaces stylesheet. */
 @import "../audio-player.css";
+@import "../surfaces/surfaces.css";
 
 .ap-uc {
     box-sizing: border-box;
@@ -9,7 +13,7 @@
     gap: 2px;
     width: 100%;
     min-width: 0;
-    padding: 8px 10px 4px;
+    padding: 8px 4px 4px 10px;
     border-radius: 16px;
     color: var(--ap-text);
     /* A dark glass surface with a breath of the song's own color, so the
@@ -44,22 +48,24 @@
     }
 }
 
-.ap-uc__main {
+/* The current song, laid out as its row is: the square, the text, and the
+   action button at the end. */
+.ap-uc__head {
     display: flex;
     align-items: center;
     gap: 10px;
     min-width: 0;
 }
 .ap-square.ap-uc__art {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
 }
 .ap-uc__meta {
     flex: 1 1 auto;
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
 }
 .ap-uc__title {
     display: flex;
@@ -86,12 +92,30 @@
     color: var(--ap-uc-error, #f87171);
     opacity: 1;
 }
+/* The release year, on the same quiet line it has on the row. */
+.ap-uc__year {
+    font-size: 11px;
+    line-height: 1.3;
+    letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+    color: color-mix(in srgb, var(--ap-text) 38%, transparent);
+}
+.ap-uc__action {
+    flex-shrink: 0;
+}
+/* The arc trigger adopts the song's color when open, as it does on the row. */
+.ap-uc__action.ap-surface-btn--active {
+    border-color: var(--ap-vault-accent, var(--ap-accent));
+    background-color: color-mix(in srgb, var(--ap-vault-accent, var(--ap-accent)) 22%, transparent);
+}
 
+/* The playback controls, centered under the song. */
 .ap-uc__transport {
     display: flex;
     align-items: center;
-    gap: 2px;
-    flex-shrink: 0;
+    justify-content: center;
+    gap: 14px;
+    min-width: 0;
 }
 .ap-uc__btn {
     display: inline-flex;
@@ -185,16 +209,26 @@
         width: 48px;
         height: 48px;
     }
-    .ap-uc__main {
+    .ap-uc__head {
         gap: 14px;
+    }
+    .ap-uc__transport {
+        gap: 22px;
     }
     .ap-uc__title {
         font-size: 15px;
     }
 }
 
-/* Narrow hosts: the transport tightens so the title keeps some room. */
+/* Narrow hosts: everything tightens a step. */
 @container ap-uc (max-width: 300px) {
+    .ap-uc__transport {
+        gap: 8px;
+    }
+    .ap-uc__action.ap-surface-btn {
+        width: 34px;
+        height: 34px;
+    }
     .ap-uc__btn {
         width: 34px;
         height: 34px;

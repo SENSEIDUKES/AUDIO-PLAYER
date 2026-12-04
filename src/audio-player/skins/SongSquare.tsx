@@ -9,7 +9,7 @@ export interface SongSquareProps {
     src?: string
     /**
      * The image shown when there is no artwork, or it fails to load. Defaults
-     * to the SEA mark; `null` leaves the tinted square alone.
+     * to the SEA mark; `null` leaves the plain square alone.
      */
     mark?: string | null
     /** The host face's class, which sets the square's size. */
@@ -19,10 +19,10 @@ export interface SongSquareProps {
 /**
  * The square that stands for a song on the compact face and the universal
  * controller. A song's own artwork fills it; without one (or if it fails to
- * load) the mark sits on a ground tinted by the song's category color
- * (`--ap-vault-accent`), so a long list of recovered demos still reads as a
- * column and the color still says what kind of song it is. If the mark fails
- * too, the tinted ground stands on its own rather than a broken-image icon.
+ * load) the mark fills it instead, edge to edge on a plain dark ground, as the
+ * Vault app draws it, so a long list of recovered demos still reads as one
+ * column. If the mark fails too, the plain square stands on its own rather
+ * than a broken-image icon.
  */
 export function SongSquare({ src, mark = SEA_MARK_URL, className }: SongSquareProps) {
     const [failed, setFailed] = useState<readonly string[]>([])

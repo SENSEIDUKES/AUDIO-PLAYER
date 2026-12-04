@@ -1,6 +1,8 @@
 import { useCallback, useId, useMemo, useState } from "react"
 import {
     AudioSessionProvider,
+    FaceGrid,
+    SEISaveIcon,
     UniversalController,
     VaultRowPlayer,
     buildVaultTrackArcActions,
@@ -10,6 +12,7 @@ import {
 } from "../../../audio-player"
 import type {
     ArcCommandHost,
+    FaceGridAction,
     Track,
     VaultCategoryMeta,
     WorkspaceRoute,
@@ -40,10 +43,12 @@ import "./main-face.css"
 /* The main face space: where the compact face is designed. It starts from the
    v4 Vault face (VaultRowPlayer), restored as the base, and looks like the row
    in the Vault app: the picture square, the select box, the flat row and the
-   kind word. The face has no playback controls of its own: tapping a row
-   starts that song and shows the universal controller, which owns play, pause,
-   skip and seek. Each row keeps its action button and menu; the menu itself
-   has its own space (Menu, `?workspace=menus-controller`). */
+   release year. The rows sit in the grid (FaceGrid), which scrolls like a
+   music library's song list and lets a row slide aside for options. The face
+   has no playback controls of its own: tapping a row starts that song and
+   shows the universal controller, which owns play, pause, skip and seek. Each
+   row keeps its action button and menu; the menu itself has its own space
+   (Menu, `?workspace=menus-controller`). */
 
 type RowMenu = "vault" | "canonical"
 /** What the rows' squares show: the SEA mark (a song with no cover, as most
@@ -59,21 +64,71 @@ function isRowArt(value: string): value is RowArt {
     return ART_OPTIONS.some((option) => option.value === value)
 }
 
+/** The page's own picture for its Copy link option, as a host would bring one. */
+function LinkGlyph() {
+    return (
+        <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+        >
+            <path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5" />
+            <path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5" />
+        </svg>
+    )
+}
+
+/** How many rows the grid holds: the set as it is, or enough of it to scroll. */
+type ListLength = "set" | "long"
+
+const LENGTH_OPTIONS: ReadonlyArray<{ value: ListLength; label: string }> = [
+    { value: "long", label: "Long (to scroll)" },
+    { value: "set", label: "The set" },
+]
+/** How many times the long list repeats the set. */
+const LONG_REPEATS = 10
+
+function isListLength(value: string): value is ListLength {
+    return LENGTH_OPTIONS.some((option) => option.value === value)
+}
+
+/** A four-digit year from the stage's field, or nothing when it is blank or not a year. */
+function parseYear(value: string): number | undefined {
+    const year = Number(value.trim())
+    return Number.isInteger(year) && year >= 1000 && year <= 9999 ? year : undefined
+}
+
 /**
- * Tag each song with this space's picture and a rotating category, so the
- * color system shows. The session plays these same tagged songs, so the row
- * and the universal controller always show the same picture and color.
+ * Tag each song with this space's picture, release year and a rotating
+ * category, so the color system shows. The long list repeats the set (each
+ * copy with its own id) so there is something to scroll. The session plays
+ * these same tagged songs, so the row and the universal controller always show
+ * the same picture and color.
  */
 function decorateTracks(
     tracks: readonly Track[],
     rowArt: RowArt,
-    categories: readonly string[]
+    categories: readonly string[],
+    releaseYear: number | undefined,
+    length: ListLength
 ): Track[] {
-    return tracks.map((track, i) => ({
-        ...track,
-        artwork: rowArt === "cover" ? (track.artwork ?? NO_LUCK_COVER) : undefined,
-        vaultCategory: categories.length ? categories[i % categories.length] : undefined,
-    }))
+    const repeats = length === "long" ? LONG_REPEATS : 1
+    return Array.from({ length: repeats }, (_, copy) =>
+        tracks.map((track, i) => {
+            const row = copy * tracks.length + i
+            return {
+                ...track,
+                id: copy === 0 ? track.id : `${track.id ?? track.title}~${copy + 1}`,
+                artwork: rowArt === "cover" ? (track.artwork ?? NO_LUCK_COVER) : undefined,
+                releaseYear: track.releaseYear ?? releaseYear,
+                vaultCategory: categories.length ? categories[row % categories.length] : undefined,
+            }
+        })
+    ).flat()
 }
 
 const SHELL_TABS: readonly ShellTab[] = [
@@ -161,13 +216,6 @@ function CompactFaceStage({
         [append]
     )
 
-    const select = useCallback(
-        (track: Track) => {
-            onShowController()
-            append(`tap “${track.title}” → universal controller shows`, "ok")
-        },
-        [onShowController, append]
-    )
     const openRoute = useCallback(
         (next: WorkspaceRoute) => {
             setRoute(next)
@@ -176,32 +224,91 @@ function CompactFaceStage({
         [append]
     )
 
+    const select = useCallback(
+        (track: Track) => {
+            onShowController()
+            append(`tap “${track.title}” → universal controller shows`, "ok")
+        },
+        [onShowController, append]
+    )
+    // The options a row slides aside for. Swiping right keeps the grid's own
+    // (Play Next, Play Later); swiping left shows these two from the page.
+    const trailingActions = useMemo<readonly FaceGridAction[]>(
+        () => [
+            {
+                id: "select",
+                label: "Select",
+                icon: <SEISaveIcon size={20} />,
+                onAction: toggleSelect,
+            },
+            {
+                id: "copy-link",
+                label: "Copy link",
+                icon: <LinkGlyph />,
+                color: "#0a84ff",
+                onAction: (track) => shareCommands(track, append)?.["share.url"]?.(),
+            },
+        ],
+        [toggleSelect, append]
+    )
+    // The controller opens the same menu as the row of the song it is playing.
+    const currentTrack = s.currentTrack
+    const controllerCommands = useMemo(
+        () => (currentTrack ? shareCommands(currentTrack, append) : undefined),
+        [currentTrack, append]
+    )
+    const rowsByTrack = useMemo(() => new Map(rows.map((row) => [row.track, row])), [rows])
+    const renderFace = useCallback(
+        (track: Track) => {
+            const row = rowsByTrack.get(track)
+            return (
+                <VaultRowPlayer
+                    track={track}
+                    selected={row ? selected.has(row.key) : false}
+                    onToggleSelect={toggleSelect}
+                    actions={rowMenu === "vault" ? vaultActions : undefined}
+                    entitlements={entitlements}
+                    activePluginIds={s.pluginNames}
+                    commands={row?.commands}
+                    onOpenWorkspace={openRoute}
+                    onSelect={select}
+                />
+            )
+        },
+        [
+            rowsByTrack,
+            selected,
+            toggleSelect,
+            rowMenu,
+            vaultActions,
+            entitlements,
+            s.pluginNames,
+            openRoute,
+            select,
+        ]
+    )
     return (
-        <div className="wk-mf">
-            <ol className="wk-mf__list" aria-label="Compact face rows">
-                {rows.map(({ key, track, commands }) => (
-                    <li key={key}>
-                        <VaultRowPlayer
-                            track={track}
-                            selected={selected.has(key)}
-                            onToggleSelect={toggleSelect}
-                            actions={rowMenu === "vault" ? vaultActions : undefined}
-                            entitlements={entitlements}
-                            activePluginIds={s.pluginNames}
-                            commands={commands}
-                            onOpenWorkspace={openRoute}
-                            onSelect={select}
-                        />
-                    </li>
-                ))}
-            </ol>
+        <div className={`wk-mf${controllerShown ? " wk-mf--controller" : ""}`}>
+            <FaceGrid
+                className="wk-mf__grid"
+                label="Compact face rows"
+                tracks={tracks}
+                renderFace={renderFace}
+                trailingActions={trailingActions}
+            />
             {controllerShown ? (
                 <div className="wk-mf__controller">
-                    <UniversalController />
+                    <UniversalController
+                        actions={rowMenu === "vault" ? vaultActions : undefined}
+                        entitlements={entitlements}
+                        activePluginIds={s.pluginNames}
+                        commands={controllerCommands}
+                        onOpenWorkspace={openRoute}
+                    />
                 </div>
             ) : (
                 <p className="wk-mf__hint">
-                    Tap a row to start it. The universal controller appears here.
+                    Tap a row to start it. Swipe a row right or left for its options.
                 </p>
             )}
             <SessionController route={route} onClose={() => setRoute(null)} />
@@ -219,6 +326,10 @@ export function MainFaceWorkspace() {
     const showController = useCallback(() => setControllerShown(true), [])
     const [artParam, setArt] = useWorkspaceParam("art", "mark")
     const rowArt: RowArt = isRowArt(artParam) ? artParam : "mark"
+    const [lengthParam, setLength] = useWorkspaceParam("list", "long")
+    const listLength: ListLength = isListLength(lengthParam) ? lengthParam : "long"
+    const [yearText, setYearText] = useState("2026")
+    const releaseYear = parseYear(yearText)
     const [studioScout, setStudioScout] = useState(false)
     const [label, setLabel] = useState("Live Take")
     const [color, setColor] = useState("#e879f9")
@@ -237,12 +348,19 @@ export function MainFaceWorkspace() {
         [registered]
     )
     const tracks = useMemo(
-        () => decorateTracks(TRACK_SETS[trackSetId].tracks, rowArt, categories),
-        [trackSetId, rowArt, categories]
+        () =>
+            decorateTracks(
+                TRACK_SETS[trackSetId].tracks,
+                rowArt,
+                categories,
+                releaseYear,
+                listLength
+            ),
+        [trackSetId, rowArt, categories, releaseYear, listLength]
     )
-    // A new picture or category list starts a fresh session (as a new track set
-    // does), so the songs it plays carry the same picture and color as the rows.
-    const sessionKey = `${trackSetId}:${rowArt}:${categories.join("|")}`
+    // A new picture, year, length or category list starts a fresh session (as
+    // a new track set does), so the songs it plays match the rows.
+    const sessionKey = `${trackSetId}:${rowArt}:${listLength}:${releaseYear ?? ""}:${categories.join("|")}`
 
     const register = () => {
         const name = label.trim()
@@ -312,10 +430,21 @@ export function MainFaceWorkspace() {
                                         onChange={setTrackSet}
                                     />
                                     <Segmented
+                                        label="List"
+                                        value={listLength}
+                                        options={LENGTH_OPTIONS}
+                                        onChange={setLength}
+                                    />
+                                    <Segmented
                                         label="Picture"
                                         value={rowArt}
                                         options={ART_OPTIONS}
                                         onChange={setArt}
+                                    />
+                                    <TextField
+                                        label="Release year"
+                                        value={yearText}
+                                        onChange={setYearText}
                                     />
                                     <Switch
                                         label="Universal controller"
@@ -326,7 +455,7 @@ export function MainFaceWorkspace() {
                                 </Panel>
                                 <Panel
                                     title="Row menu"
-                                    hint="Each row keeps its action button. The menu has its own space: Menu."
+                                    hint="Each row keeps its action button, and the controller has the same one. The menu has its own space: Menu."
                                 >
                                     <Segmented
                                         label="Menu"
@@ -346,7 +475,7 @@ export function MainFaceWorkspace() {
                                 </Panel>
                                 <Panel
                                     title="Categories"
-                                    hint="A row's square tint and kind word come from its Vault category."
+                                    hint="A song's Vault category names its row at the end, and colors the playing row and the controller."
                                 >
                                     <TextField label="Label" value={label} onChange={setLabel} />
                                     <div className="wk-field__row">
@@ -386,11 +515,15 @@ export function MainFaceWorkspace() {
                                 </Panel>
                                 <Note>
                                     The base is the v4 Vault face (VaultRowPlayer), with the picture
-                                    square, select box and flat row the Vault app gives it. Its play
-                                    button is gone: a tap on the row starts the song, and the
-                                    universal controller does the rest. That controller isn&apos;t
-                                    designed yet, so plain test controls stand in for it. Registered
-                                    categories last until this tab reloads.
+                                    square, select box and flat row the Vault app gives it, and the
+                                    release year on its quiet line. The rows sit in the grid
+                                    (FaceGrid): it scrolls like a music library, and a row slides
+                                    right for Play Next and Play Later or left for Select and Copy
+                                    link. A long swipe runs the first option. The long list repeats
+                                    the set so there is something to scroll; a blank release year
+                                    hides that line. A tap on a row starts the song, and the
+                                    universal controller does the rest. Registered categories last
+                                    until this tab reloads.
                                 </Note>
                             </ShellPanel>
                         </>

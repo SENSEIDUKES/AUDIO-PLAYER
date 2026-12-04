@@ -62,14 +62,43 @@ describe("VaultRowPlayer — compact face", () => {
     })
 })
 
-describe("VaultRowPlayer — classification color", () => {
-    it("names the category in its own color on the row's second line, not as a chip", () => {
-        const html = render(<VaultRowPlayer track={{ ...TRACK, vaultCategory: "beat" }} />)
-        expect(html).toContain("ap-vr__decisions")
-        expect(html).toContain('class="ap-vr__decision ap-vr__kind">Beat</span>')
-        // The boxed chips and the old dot are gone.
+describe("VaultRowPlayer — release year and classification color", () => {
+    it("shows the release year on the row's quiet line, where the kind word was", () => {
+        const html = render(
+            <VaultRowPlayer track={{ ...TRACK, vaultCategory: "beat", releaseYear: 2026 }} />
+        )
+        expect(html).toContain("ap-vr__details")
+        expect(html).toContain('class="ap-vr__detail ap-vr__year">2026</span>')
+        // The quiet line holds the year alone; the kind word is not in it.
+        const details = html.slice(html.indexOf("ap-vr__details"), html.indexOf("ap-vr__kind"))
+        expect(details).not.toContain("Beat")
+        // Still no boxed chip and no dot.
         expect(html).not.toContain("ap-vr__chip")
         expect(html).not.toContain("ap-vr__cat")
+    })
+
+    it("names the category at the end of the row, after the text and before the action button", () => {
+        const html = render(
+            <VaultRowPlayer track={{ ...TRACK, vaultCategory: "beat", releaseYear: 2026 }} />
+        )
+        const meta = html.indexOf("ap-vr__details")
+        const kind = html.indexOf('class="ap-vr__kind"')
+        const action = html.indexOf("ap-vr__action")
+        expect(html).toContain(">Beat</span>")
+        expect(kind).toBeGreaterThan(meta)
+        expect(action).toBeGreaterThan(kind)
+    })
+
+    it("has no kind word for a song with no category", () => {
+        const html = render(<VaultRowPlayer track={{ ...TRACK, releaseYear: 2026 }} />)
+        expect(html).not.toContain("ap-vr__kind")
+    })
+
+    it("draws no year for a song without one, even when it has a category", () => {
+        const html = render(<VaultRowPlayer track={{ ...TRACK, vaultCategory: "beat" }} />)
+        expect(html).not.toContain("ap-vr__details")
+        expect(html).not.toContain("ap-vr__year")
+        expect(html).toContain("ap-vr__kind")
     })
 
     it("sets the classification accent CSS variable on the row", () => {
@@ -78,29 +107,44 @@ describe("VaultRowPlayer — classification color", () => {
         expect(html.toLowerCase()).toContain("--ap-vault-accent:#22d3a6")
     })
 
-    it("draws no second line for an uncategorized track with no notes", () => {
+    it("draws no quiet line for a track with no year and no notes", () => {
         const html = render(<VaultRowPlayer track={TRACK} />)
-        expect(html).not.toContain("ap-vr__decisions")
+        expect(html).not.toContain("ap-vr__details")
     })
 
-    it("puts the host's notes after the kind word", () => {
+    it("puts the host's notes after the release year", () => {
         const html = render(
             <VaultRowPlayer
-                track={{ ...TRACK, vaultCategory: "mix" }}
+                track={{ ...TRACK, vaultCategory: "mix", releaseYear: 2024 }}
                 notes={["Vault Radio", "Hook"]}
             />
         )
-        const kind = html.indexOf(">Mix</span>")
+        const year = html.indexOf(">2024</span>")
         const radio = html.indexOf(">Vault Radio</span>")
         const hook = html.indexOf(">Hook</span>")
-        expect(kind).toBeGreaterThan(-1)
-        expect(radio).toBeGreaterThan(kind)
+        expect(year).toBeGreaterThan(-1)
+        expect(radio).toBeGreaterThan(year)
         expect(hook).toBeGreaterThan(radio)
+    })
+
+    it("keeps the action button beside the text, so it centers on the whole row", () => {
+        const html = render(
+            <VaultRowPlayer track={{ ...TRACK, releaseYear: 2026 }} notes={["Hook"]} />
+        )
+        // The year and notes sit inside the text's tap target; the button is
+        // the text's sibling in the row's body, not stacked above a second line.
+        const select = html.indexOf("ap-vr__select")
+        const details = html.indexOf("ap-vr__details")
+        const action = html.indexOf("ap-vr__action")
+        expect(select).toBeGreaterThan(-1)
+        expect(details).toBeGreaterThan(select)
+        expect(action).toBeGreaterThan(details)
+        expect(html).not.toContain("ap-vr__main")
     })
 })
 
 describe("VaultRowPlayer — picture square", () => {
-    it("shows the SEA mark on the tinted square when the song has no artwork", () => {
+    it("shows the SEA mark on the square when the song has no artwork", () => {
         const html = render(<VaultRowPlayer track={TRACK} />)
         expect(html).toContain("ap-vr__art")
         expect(html).toContain("ap-square__mark")
@@ -117,7 +161,7 @@ describe("VaultRowPlayer — picture square", () => {
         expect(html).not.toContain("ap-square__mark")
     })
 
-    it("keeps the tinted square alone when the host turns the mark off", () => {
+    it("keeps the plain square alone when the host turns the mark off", () => {
         const html = render(<VaultRowPlayer track={TRACK} artworkMark={null} />)
         expect(html).toContain("ap-vr__art")
         expect(html).not.toContain("<img")

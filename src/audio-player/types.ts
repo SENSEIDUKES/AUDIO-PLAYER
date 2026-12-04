@@ -116,6 +116,9 @@ export interface Track {
     versionLabel?: string
     /** Explicit-content flag; renders a small "E" badge next to the title. */
     explicit?: boolean
+    /** The year the song was released (or made), e.g. `2026`. The compact
+     *  face shows it on its quiet line under the artist. */
+    releaseYear?: number
     /** Generic secondary-line fallback used when there's no album or featured
      *  artist to show. */
     subtitle?: string
