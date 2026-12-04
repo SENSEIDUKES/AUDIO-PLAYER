@@ -103,18 +103,18 @@ describe("VaultRowPlayer — picture square", () => {
     it("shows the SEA mark on the tinted square when the song has no artwork", () => {
         const html = render(<VaultRowPlayer track={TRACK} />)
         expect(html).toContain("ap-vr__art")
-        expect(html).toContain("ap-vr__art-mark")
+        expect(html).toContain("ap-square__mark")
         expect(html).toContain("SEA%20LOGO.png")
-        expect(html).not.toContain("ap-vr__art-img")
+        expect(html).not.toContain("ap-square__img")
     })
 
     it("shows the song's own artwork when it has some", () => {
         const html = render(
             <VaultRowPlayer track={{ ...TRACK, artwork: "https://example.com/cover.jpg" }} />
         )
-        expect(html).toContain("ap-vr__art--cover")
+        expect(html).toContain("ap-square--cover")
         expect(html).toContain('src="https://example.com/cover.jpg"')
-        expect(html).not.toContain("ap-vr__art-mark")
+        expect(html).not.toContain("ap-square__mark")
     })
 
     it("keeps the tinted square alone when the host turns the mark off", () => {

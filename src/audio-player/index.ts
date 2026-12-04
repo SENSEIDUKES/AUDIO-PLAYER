@@ -239,6 +239,7 @@ export { NarrativeFace } from "./skins/NarrativeFace"
 // The compact face: restored from the v4 Vault face as the base for the new
 // compact face. No playback controls; the universal controller owns playback.
 export { VaultRowPlayer } from "./skins/VaultRowPlayer"
+export { UniversalController } from "./skins/UniversalController"
 // Narrative family: the headless layer orchestrator behind NarrativeFace,
 // exposed so reader apps can drive narration/ambience/FX without the UI.
 export { useNarrativeAudio } from "./narrative/useNarrativeAudio"
@@ -595,6 +596,7 @@ export type {
 } from "./types"
 export type { NarrativeFaceProps } from "./skins/NarrativeFace"
 export type { VaultRowPlayerProps } from "./skins/VaultRowPlayer"
+export type { UniversalControllerProps } from "./skins/UniversalController"
 
 export {
     configureAudioResources,

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react"
 import {
     AudioSessionProvider,
+    UniversalController,
     VaultRowPlayer,
     buildVaultTrackArcActions,
     createAnalyticsPlugin,
@@ -39,7 +40,6 @@ import {
 import type { LogLine, ShellTab } from "../../workshop/ui"
 import { ALL_ROUTES, ROUTE_STATUS } from "../shared/routes"
 import { SessionController } from "../shared/session"
-import { TestControls } from "../shared/TestControls"
 
 /* The menu space: the radial menu (Playback, Share, Vault, Agents), restored
    from the archive so it can be worked out properly from the beginning. One
@@ -269,8 +269,8 @@ function MenuStage({
                         }}
                     />
                     {/* The row has no playback controls; after a tap the universal
-                        controller (a stand-in until it is designed) owns playback. */}
-                    {controllerShown && <TestControls label="Universal controller (stand-in)" />}
+                        controller owns playback. */}
+                    {controllerShown && <UniversalController />}
                 </Panel>
                 <Panel
                     title="Routing log"

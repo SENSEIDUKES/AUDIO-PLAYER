@@ -1,6 +1,7 @@
 import { useCallback, useId, useMemo, useState } from "react"
 import {
     AudioSessionProvider,
+    UniversalController,
     VaultRowPlayer,
     buildVaultTrackArcActions,
     getAllVaultCategories,
@@ -34,7 +35,6 @@ import {
 } from "../../workshop/ui"
 import type { ShellTab } from "../../workshop/ui"
 import { SessionController, SessionReadout } from "../shared/session"
-import { TestControls } from "../shared/TestControls"
 import "./main-face.css"
 
 /* The main face space: where the compact face is designed. It starts from the
@@ -42,9 +42,8 @@ import "./main-face.css"
    in the Vault app: the picture square, the select box, the flat row and the
    kind word. The face has no playback controls of its own: tapping a row
    starts that song and shows the universal controller, which owns play, pause,
-   skip and seek. The universal controller isn't designed yet, so the plain
-   test controls stand in for it. Each row keeps its action button and menu;
-   the menu itself has its own space (Menu, `?workspace=menus-controller`). */
+   skip and seek. Each row keeps its action button and menu; the menu itself
+   has its own space (Menu, `?workspace=menus-controller`). */
 
 type RowMenu = "vault" | "canonical"
 /** What the rows' squares show: the SEA mark (a song with no cover, as most
@@ -106,6 +105,8 @@ function CompactFaceStage({
     rowArt,
     studioScout,
     categories,
+    controllerShown,
+    onShowController,
     append,
 }: {
     tracks: readonly Track[]
@@ -113,10 +114,11 @@ function CompactFaceStage({
     rowArt: RowArt
     studioScout: boolean
     categories: readonly string[]
+    controllerShown: boolean
+    onShowController: () => void
     append: Append
 }) {
     const s = useAudioSession()
-    const [controllerShown, setControllerShown] = useState(false)
     const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
     const [route, setRoute] = useState<WorkspaceRoute | null>(null)
     const entitlements = useMemo(() => ({ studioScout }), [studioScout])
@@ -158,10 +160,10 @@ function CompactFaceStage({
 
     const select = useCallback(
         (track: Track) => {
-            setControllerShown(true)
+            onShowController()
             append(`tap “${track.title}” → universal controller shows`, "ok")
         },
-        [append]
+        [onShowController, append]
     )
     const openRoute = useCallback(
         (next: WorkspaceRoute) => {
@@ -192,10 +194,7 @@ function CompactFaceStage({
             </ol>
             {controllerShown ? (
                 <div className="wk-mf__controller">
-                    <TestControls label="Universal controller (stand-in)" />
-                    <Button variant="ghost" onClick={() => setControllerShown(false)}>
-                        Hide
-                    </Button>
+                    <UniversalController />
                 </div>
             ) : (
                 <p className="wk-mf__hint">
@@ -213,6 +212,8 @@ export function MainFaceWorkspace() {
     const trackSetId = isTrackSetId(trackSetParam) ? trackSetParam : "no-luck"
     const [widthParam, setWidth] = useWorkspaceParam("width", "auto")
     const [rowMenu, setRowMenu] = useState<RowMenu>("vault")
+    const [controllerShown, setControllerShown] = useState(false)
+    const showController = useCallback(() => setControllerShown(true), [])
     const [artParam, setArt] = useWorkspaceParam("art", "mark")
     const rowArt: RowArt = isRowArt(artParam) ? artParam : "mark"
     const [studioScout, setStudioScout] = useState(false)
@@ -256,6 +257,8 @@ export function MainFaceWorkspace() {
                                         rowMenu={rowMenu}
                                         rowArt={rowArt}
                                         studioScout={studioScout}
+                                        controllerShown={controllerShown}
+                                        onShowController={showController}
                                         categories={categories}
                                         append={append}
                                     />
@@ -305,6 +308,12 @@ export function MainFaceWorkspace() {
                                         value={rowArt}
                                         options={ART_OPTIONS}
                                         onChange={setArt}
+                                    />
+                                    <Switch
+                                        label="Universal controller"
+                                        hint="Appears when you tap a row"
+                                        checked={controllerShown}
+                                        onChange={setControllerShown}
                                     />
                                 </Panel>
                                 <Panel

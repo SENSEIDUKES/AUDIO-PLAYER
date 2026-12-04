@@ -127,12 +127,12 @@ describe("VaultRowPlayer — picture square fallbacks", () => {
                 <VaultRowPlayer track={{ ...SECOND, artwork: "https://example.com/missing.jpg" }} />
             </AudioSessionProvider>
         )
-        const cover = document.querySelector(".ap-vr__art-img")
+        const cover = document.querySelector(".ap-square__img")
         expect(cover).not.toBeNull()
         fireEvent.error(cover!)
 
-        const mark = document.querySelector(".ap-vr__art-mark")
-        expect(document.querySelector(".ap-vr__art-img")).toBeNull()
+        const mark = document.querySelector(".ap-square__mark")
+        expect(document.querySelector(".ap-square__img")).toBeNull()
         expect(mark).not.toBeNull()
         fireEvent.error(mark!)
 
