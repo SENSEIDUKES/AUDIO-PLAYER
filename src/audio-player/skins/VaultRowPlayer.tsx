@@ -6,10 +6,9 @@ import { ExplicitBadge } from "../components/TrackMetadata"
 import { AudioTimeText } from "../components/AudioTimeText"
 import { formatSecondaryLine, formatVersionedTitle } from "../utils/formatMetadata"
 import { trackKey } from "../utils/trackKey"
-import { faceSupportsAction, faceSupportsSEICanvas } from "../surfaces/faceCapabilities"
+import { faceSupportsAction } from "../surfaces/faceCapabilities"
 import { ArcActionButton } from "../surfaces/ArcActionButton"
 import type { ArcAction, ArcCommandHost } from "../surfaces/ArcActionButton"
-import { resolvePlayerMenu } from "../menu/menuProfile"
 import type { PlayerMenuProfile } from "../menu/menuProfile"
 import type { ArcMenuEntitlements } from "../menu/canonicalActions"
 import type { WorkspaceRoute } from "../components/workspace/workspaceRoutes"
@@ -17,6 +16,7 @@ import { getVaultCategoryMeta } from "./vaultCategories"
 import { buildThemeVars } from "./themeVars"
 import { SEISaveIcon } from "./seihouse-icons"
 import { SongSquare } from "./SongSquare"
+import { useSongMenu } from "./useSongMenu"
 import "./vault-row.css"
 
 export interface VaultRowPlayerProps extends AudioPlayerTheme {
@@ -96,12 +96,6 @@ function sameTrack(a: Track, b: Track): boolean {
     return trackKey(a) === trackKey(b)
 }
 
-/** Static capabilities descriptor for VaultRowPlayer to avoid per-render allocations across lists. */
-const VAULT_ROW_CAPABILITIES: ArcCommandHost["capabilities"] = Object.freeze({
-    vault: true,
-    canvas: faceSupportsSEICanvas("vaultRow"),
-})
-
 const SHOW_VAULT_ACTION = faceSupportsAction("vaultRow")
 
 const NO_NOTES: readonly string[] = Object.freeze([])
@@ -129,10 +123,12 @@ const NO_NOTES: readonly string[] = Object.freeze([])
  * It looks like the row in the Vault app: a flat list row, not a boxed card.
  * The square at the start shows the song's artwork, or the SEA mark filling a
  * plain dark square. Under the title and artist a quiet line carries the
- * song's `releaseYear`, with any `notes` after it. The category's name is not
- * shown on the row; its color still marks the current song. The action button
- * sits centered at the end of the row, and the hairline under the row starts
- * at the text, as in a music library. Pass `onToggleSelect` for the select box
+ * song's `releaseYear`, with any `notes` after it. The category's name (Mix,
+ * Demo, Master…) sits in its own color at the end of the row, just before the
+ * action button; while the song plays, the level bars sit beside it, toward
+ * the middle of the row. The action button sits centered at the end of the
+ * row, and the hairline under the row starts at the text, as in a music
+ * library. Pass `onToggleSelect` for the select box
  * in front of the square. `FaceGrid` lays these rows out as a scrolling list
  * with swipe options.
  */
@@ -166,37 +162,19 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
     // state; the artist line is its description, so it isn't lost to the label.
     const artistId = useId()
     const detailsId = useId()
+    const kindId = useId()
     const spokenTitle = track.explicit ? `${versionedTitle}, explicit` : versionedTitle
 
-    // The row's built-in immediate commands bind the arc's queue leaves to the
-    // shared session for *this* track: Play Next inserts right after the active
-    // track, Play Later appends. Host `commands` merge over them, so a host can
-    // add (or override) commands like share.email/share.url per row.
-    // Depend on the two stable callbacks, not the whole session object — the
-    // session value changes on every playback tick, which would re-memoize
-    // this map on each render across a long list of rows.
-    const { playNext, enqueue } = s
-    const rowCommands = useMemo<ArcCommandHost["commands"]>(
-        () => ({
-            "queue.insertAfterCurrent": () => playNext(track),
-            "queue.append": () => enqueue(track),
-            ...commands,
-        }),
-        [playNext, enqueue, track, commands]
-    )
-    const rowActions = useMemo(
-        () => resolvePlayerMenu({ actions, menuProfile, activePluginIds, entitlements }),
-        [actions, menuProfile, activePluginIds, entitlements]
-    )
-    // The frozen module constant covers the common case, so a long list
-    // allocates nothing here; only a host adding its own gates pays for a merge.
-    const rowCapabilities = useMemo(
-        () =>
-            menuCapabilities
-                ? { ...VAULT_ROW_CAPABILITIES, ...menuCapabilities }
-                : VAULT_ROW_CAPABILITIES,
-        [menuCapabilities]
-    )
+    // The same menu the universal controller opens for this song: the queue
+    // leaves act on *this* track, and host `commands` merge over them.
+    const menu = useSongMenu(track, {
+        actions,
+        menuProfile,
+        menuCapabilities,
+        activePluginIds,
+        entitlements,
+        commands,
+    })
 
     // A tap picks the song; it never pauses or skips. Those belong to the
     // universal controller the host shows from `onSelect`.
@@ -232,8 +210,9 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
     const year = Number.isFinite(track.releaseYear) ? track.releaseYear : undefined
     const hasDetails = year !== undefined || notes.length > 0
     const describedBy =
-        [secondaryLine ? artistId : "", hasDetails ? detailsId : ""].filter(Boolean).join(" ") ||
-        undefined
+        [secondaryLine ? artistId : "", hasDetails ? detailsId : "", category ? kindId : ""]
+            .filter(Boolean)
+            .join(" ") || undefined
 
     return (
         <div
@@ -314,12 +293,17 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
                             <i />
                         </span>
                     )}
+                    {category && (
+                        <span id={kindId} className="ap-vr__kind" title={category.label}>
+                            {category.label}
+                        </span>
+                    )}
                 </button>
                 {SHOW_VAULT_ACTION && (
                     <ArcActionButton
-                        actions={rowActions}
-                        commands={rowCommands}
-                        capabilities={rowCapabilities}
+                        actions={menu.actions}
+                        commands={menu.commands}
+                        capabilities={menu.capabilities}
                         onOpenWorkspace={onOpenWorkspace}
                         ariaLabel={`Actions for ${track.title}`}
                         className="ap-vr__action"

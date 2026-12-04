@@ -14,7 +14,7 @@ const bundleLimits = {
     // Restoring the compact face (VaultRowPlayer) with the Vault row's picture square,
     // select box and kind line, plus the universal controller, took it to ~639 KiB;
     // headroom stays ~10 KiB. The grid for the faces (FaceGrid: the scrolling list and
-    // its swipe options) took it to ~647 KiB; headroom stays ~10 KiB.
+    // its swipe options) and the controller's menu button took it to ~649 KiB; headroom stays ~8 KiB.
     "dist/index.js": 657 * 1024,
     "dist/index.cjs": 500 * 1024,
 }

@@ -82,6 +82,43 @@ describe("VaultRowPlayer — no playback controls", () => {
         expect(row).toHaveAccessibleDescription("SENSEI 2026 Hook")
     })
 
+    it("adds the category word to what a screen reader hears", () => {
+        render(
+            <AudioSessionProvider initialQueue={[FIRST]}>
+                <VaultRowPlayer track={{ ...SECOND, releaseYear: 2026, vaultCategory: "mix" }} />
+            </AudioSessionProvider>
+        )
+        const row = screen.getByRole("button", { name: "Play Forces" })
+        expect(row).toHaveAccessibleDescription("SENSEI 2026 Mix")
+    })
+
+    it("puts the level bars before the category word while the song plays", async () => {
+        const track: Track = { ...SECOND, vaultCategory: "mix" }
+        vi.mocked(window.HTMLMediaElement.prototype.play).mockImplementation(function (
+            this: HTMLMediaElement
+        ) {
+            this.dispatchEvent(new Event("play"))
+            return Promise.resolve()
+        })
+        render(
+            <AudioSessionProvider initialQueue={[FIRST, track]}>
+                <VaultRowPlayer track={track} />
+            </AudioSessionProvider>
+        )
+        expect(document.querySelector(".ap-vr__eq")).toBeNull()
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole("button", { name: "Play Forces" }))
+        })
+
+        const bars = document.querySelector(".ap-vr__eq")
+        const kind = document.querySelector(".ap-vr__kind")
+        expect(bars).not.toBeNull()
+        expect(kind).toHaveTextContent("Mix")
+        // The bars come first: toward the middle of the row, the word at its end.
+        expect(bars!.compareDocumentPosition(kind!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
     it("never pauses when the current song's row is tapped again", async () => {
         const onSelect = vi.fn()
         renderRows(onSelect)

@@ -18,7 +18,7 @@
 /* The controller floats over the bottom of the list; the list keeps this
    much room under its last row so nothing hides behind it. */
 .wk-mf--controller .wk-mf__grid {
-    --ap-fg-end-space: 108px;
+    --ap-fg-end-space: 152px;
 }
 .wk-mf__hint {
     flex: none;

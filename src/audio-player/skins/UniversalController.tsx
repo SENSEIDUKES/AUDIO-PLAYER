@@ -6,13 +6,21 @@ import { ExplicitBadge } from "../components/TrackMetadata"
 import { ProgressBar } from "../components/ProgressBar"
 import { formatSecondaryLine, formatVersionedTitle } from "../utils/formatMetadata"
 import { formatTime } from "../utils/formatTime"
+import { faceSupportsAction } from "../surfaces/faceCapabilities"
+import { ArcActionButton } from "../surfaces/ArcActionButton"
+import type { WorkspaceRoute } from "../components/workspace/workspaceRoutes"
 import { NextIcon, PauseIcon, PlayIcon, PrevIcon, SpinnerIcon } from "./icons"
 import { SongSquare } from "./SongSquare"
 import { getVaultCategoryMeta } from "./vaultCategories"
 import { buildThemeVars } from "./themeVars"
+import { useSongMenu } from "./useSongMenu"
+import type { SongMenuOptions } from "./useSongMenu"
 import "./universal-controller.css"
 
-export interface UniversalControllerProps extends AudioPlayerTheme {
+/** The controller keeps the compact face's action button, so it follows that face's rule. */
+const SHOW_ACTION = faceSupportsAction("vaultRow")
+
+export interface UniversalControllerProps extends AudioPlayerTheme, SongMenuOptions {
     /**
      * The image on the song's square when it has no artwork. Defaults to the
      * SEA mark; `null` leaves the plain square alone.
@@ -20,6 +28,12 @@ export interface UniversalControllerProps extends AudioPlayerTheme {
     artworkMark?: string | null
     /** The controller's accessible name. Defaults to "Player". */
     label?: string
+    /**
+     * Opens a workspace inside the "…" SAP Controller — the destination of
+     * every settings action in the menu. Without it those leaves are pruned
+     * rather than rendered dead.
+     */
+    onOpenWorkspace?: (route: WorkspaceRoute) => void
     className?: string
     style?: CSSProperties
 }
@@ -30,15 +44,26 @@ export interface UniversalControllerProps extends AudioPlayerTheme {
  * and it drives the one shared session for every face: play and pause, the
  * previous and next song, and seeking, with the time on either side.
  *
- * It is drawn to match the compact face: the same song square (the artwork, or
- * the SEA mark filling a plain dark square), the same title and artist lines,
- * and the song's category color carried into the play button and the position
- * line. It renders nothing until the session has a song. The host
- * decides where it sits; it rises into place when it first appears.
+ * It is drawn to match the compact face. Its top line is the current song as
+ * its row shows it: the same song square (the artwork, or the SEA mark filling
+ * a plain dark square), the title, artist and release year, and the same
+ * action button at the end, opening the same menu for that song (`actions`,
+ * `menuProfile`, `commands` and the rest work as they do on the face). Under
+ * it the playback controls sit centered, then the position line. The song's
+ * category color carries into the play button and the position line. It
+ * renders nothing until the session has a song. The host decides where it
+ * sits; it rises into place when it first appears.
  */
 export const UniversalController = memo(function UniversalController({
     artworkMark,
     label = "Player",
+    actions,
+    menuProfile,
+    menuCapabilities,
+    activePluginIds,
+    entitlements,
+    commands,
+    onOpenWorkspace,
     className,
     style,
     ...theme
@@ -66,11 +91,20 @@ export const UniversalController = memo(function UniversalController({
     )
 
     const track = s.currentTrack
+    const menu = useSongMenu(track, {
+        actions,
+        menuProfile,
+        menuCapabilities,
+        activePluginIds,
+        entitlements,
+        commands,
+    })
     if (!track) return null
 
     const category = getVaultCategoryMeta(track.vaultCategory)
     const title = formatVersionedTitle(track.title, track.versionLabel)
     const secondaryLine = formatSecondaryLine(track)
+    const year = Number.isFinite(track.releaseYear) ? track.releaseYear : undefined
     const shownDuration = duration > 0 ? duration : 0
     const shownTime = Math.min(currentTime, shownDuration)
 
@@ -85,7 +119,7 @@ export const UniversalController = memo(function UniversalController({
             aria-label={label}
             data-vault-category={track.vaultCategory}
         >
-            <div className="ap-uc__main">
+            <div className="ap-uc__head">
                 <SongSquare src={track.artwork} mark={artworkMark} className="ap-uc__art" />
                 <div className="ap-uc__meta">
                     <span className="ap-uc__title" title={title}>
@@ -104,41 +138,52 @@ export const UniversalController = memo(function UniversalController({
                             </span>
                         )
                     )}
+                    {year !== undefined && <span className="ap-uc__year">{year}</span>}
                 </div>
-                <div className="ap-uc__transport">
-                    <button
-                        type="button"
-                        className="ap-uc__btn ap-tap"
-                        onClick={s.previous}
-                        disabled={!s.canPrevious}
-                        aria-label="Previous song"
-                    >
-                        <PrevIcon />
-                    </button>
-                    <button
-                        type="button"
-                        className="ap-uc__btn ap-uc__play ap-tap"
-                        onClick={s.toggle}
-                        aria-label={s.isPlaying ? `Pause ${title}` : `Play ${title}`}
-                    >
-                        {s.isBuffering && s.isPlaying ? (
-                            <SpinnerIcon />
-                        ) : s.isPlaying ? (
-                            <PauseIcon />
-                        ) : (
-                            <PlayIcon />
-                        )}
-                    </button>
-                    <button
-                        type="button"
-                        className="ap-uc__btn ap-tap"
-                        onClick={s.next}
-                        disabled={!s.canNext}
-                        aria-label="Next song"
-                    >
-                        <NextIcon />
-                    </button>
-                </div>
+                {SHOW_ACTION && (
+                    <ArcActionButton
+                        actions={menu.actions}
+                        commands={menu.commands}
+                        capabilities={menu.capabilities}
+                        onOpenWorkspace={onOpenWorkspace}
+                        ariaLabel={`Actions for ${track.title}`}
+                        className="ap-uc__action"
+                    />
+                )}
+            </div>
+            <div className="ap-uc__transport">
+                <button
+                    type="button"
+                    className="ap-uc__btn ap-tap"
+                    onClick={s.previous}
+                    disabled={!s.canPrevious}
+                    aria-label="Previous song"
+                >
+                    <PrevIcon />
+                </button>
+                <button
+                    type="button"
+                    className="ap-uc__btn ap-uc__play ap-tap"
+                    onClick={s.toggle}
+                    aria-label={s.isPlaying ? `Pause ${title}` : `Play ${title}`}
+                >
+                    {s.isBuffering && s.isPlaying ? (
+                        <SpinnerIcon />
+                    ) : s.isPlaying ? (
+                        <PauseIcon />
+                    ) : (
+                        <PlayIcon />
+                    )}
+                </button>
+                <button
+                    type="button"
+                    className="ap-uc__btn ap-tap"
+                    onClick={s.next}
+                    disabled={!s.canNext}
+                    aria-label="Next song"
+                >
+                    <NextIcon />
+                </button>
             </div>
             <div className="ap-uc__seek">
                 <span className="ap-uc__time" aria-hidden="true">

@@ -14,7 +14,8 @@
    the end. The hairline under a row starts at the text, not under the picture,
    so the squares read as one clean column down the list. The song's category
    (`--ap-vault-accent`, set from `Track.vaultCategory`, falling back to the
-   theme `--ap-accent`) only colors the current song's wash and level bars.
+   theme `--ap-accent`) colors its name at the end of the row, and the current
+   song's wash and level bars.
    Hairlines and tints mix from `--ap-text`, so the row follows the theme
    instead of assuming a dark page. */
 .ap-vr {
@@ -205,10 +206,30 @@
     font-variant-numeric: tabular-nums;
     flex-shrink: 0;
 }
+/* The level bars sit toward the middle of the row, clear of the category word
+   that holds the end. */
 .ap-vr__eq {
     display: inline-flex;
     align-items: center;
     flex-shrink: 0;
+    margin-inline: 2px 6px;
+}
+/* What kind of song it is (Mix, Demo, Master…), in the category's own color,
+   at the end of the row beside the action button. */
+.ap-vr__kind {
+    /* When a row runs out of room, the word gives way before the title does. */
+    flex: 0 1000 auto;
+    min-width: 2.5em;
+    max-width: 84px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    line-height: 1.4;
+    color: var(--ap-vault-accent, var(--ap-accent));
 }
 .ap-vr__eq i {
     background-color: var(--ap-vault-accent, var(--ap-accent));

@@ -251,6 +251,12 @@ function CompactFaceStage({
         ],
         [toggleSelect, append]
     )
+    // The controller opens the same menu as the row of the song it is playing.
+    const currentTrack = s.currentTrack
+    const controllerCommands = useMemo(
+        () => (currentTrack ? shareCommands(currentTrack, append) : undefined),
+        [currentTrack, append]
+    )
     const rowsByTrack = useMemo(() => new Map(rows.map((row) => [row.track, row])), [rows])
     const renderFace = useCallback(
         (track: Track) => {
@@ -292,7 +298,13 @@ function CompactFaceStage({
             />
             {controllerShown ? (
                 <div className="wk-mf__controller">
-                    <UniversalController />
+                    <UniversalController
+                        actions={rowMenu === "vault" ? vaultActions : undefined}
+                        entitlements={entitlements}
+                        activePluginIds={s.pluginNames}
+                        commands={controllerCommands}
+                        onOpenWorkspace={openRoute}
+                    />
                 </div>
             ) : (
                 <p className="wk-mf__hint">
@@ -443,7 +455,7 @@ export function MainFaceWorkspace() {
                                 </Panel>
                                 <Panel
                                     title="Row menu"
-                                    hint="Each row keeps its action button. The menu has its own space: Menu."
+                                    hint="Each row keeps its action button, and the controller has the same one. The menu has its own space: Menu."
                                 >
                                     <Segmented
                                         label="Menu"
@@ -463,7 +475,7 @@ export function MainFaceWorkspace() {
                                 </Panel>
                                 <Panel
                                     title="Categories"
-                                    hint="A song's Vault category colors its row while it plays, and the controller."
+                                    hint="A song's Vault category names its row at the end, and colors the playing row and the controller."
                                 >
                                     <TextField label="Label" value={label} onChange={setLabel} />
                                     <div className="wk-field__row">

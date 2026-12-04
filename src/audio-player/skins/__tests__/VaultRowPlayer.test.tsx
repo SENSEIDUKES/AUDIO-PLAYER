@@ -69,17 +69,36 @@ describe("VaultRowPlayer — release year and classification color", () => {
         )
         expect(html).toContain("ap-vr__details")
         expect(html).toContain('class="ap-vr__detail ap-vr__year">2026</span>')
-        // The category's name is no longer on the row, as a word or as a chip.
-        expect(html).not.toContain(">Beat<")
-        expect(html).not.toContain("ap-vr__kind")
+        // The quiet line holds the year alone; the kind word is not in it.
+        const details = html.slice(html.indexOf("ap-vr__details"), html.indexOf("ap-vr__kind"))
+        expect(details).not.toContain("Beat")
+        // Still no boxed chip and no dot.
         expect(html).not.toContain("ap-vr__chip")
         expect(html).not.toContain("ap-vr__cat")
+    })
+
+    it("names the category at the end of the row, after the text and before the action button", () => {
+        const html = render(
+            <VaultRowPlayer track={{ ...TRACK, vaultCategory: "beat", releaseYear: 2026 }} />
+        )
+        const meta = html.indexOf("ap-vr__details")
+        const kind = html.indexOf('class="ap-vr__kind"')
+        const action = html.indexOf("ap-vr__action")
+        expect(html).toContain(">Beat</span>")
+        expect(kind).toBeGreaterThan(meta)
+        expect(action).toBeGreaterThan(kind)
+    })
+
+    it("has no kind word for a song with no category", () => {
+        const html = render(<VaultRowPlayer track={{ ...TRACK, releaseYear: 2026 }} />)
+        expect(html).not.toContain("ap-vr__kind")
     })
 
     it("draws no year for a song without one, even when it has a category", () => {
         const html = render(<VaultRowPlayer track={{ ...TRACK, vaultCategory: "beat" }} />)
         expect(html).not.toContain("ap-vr__details")
         expect(html).not.toContain("ap-vr__year")
+        expect(html).toContain("ap-vr__kind")
     })
 
     it("sets the classification accent CSS variable on the row", () => {
