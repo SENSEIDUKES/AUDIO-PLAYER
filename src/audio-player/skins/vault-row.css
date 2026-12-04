@@ -7,26 +7,27 @@
 @import "../surfaces/surfaces.css";
 
 /* ----------------------------- Vault row ----------------------------- */
-/* The row as the Vault app shows it: a list row, not a boxed card. A long list
-   of songs reads as one list when each row is just a row, so there is no panel,
-   no fill and no rail. The square at the start is the one fixed edge the eye
-   follows down the list, and it carries the category: its ground is tinted by
-   `--ap-vault-accent` (set from `Track.vaultCategory`, falling back to the
-   theme `--ap-accent`), and the category's name sits in the same color on the
-   quiet second line. Hairlines and tints mix from `--ap-text`, so the row
-   follows the theme instead of assuming a dark page. */
+/* The row as a music library shows it: a list row, not a boxed card. A long
+   list of songs reads as one list when each row is just a row, so there is no
+   panel, no fill and no rail. The row is a small grid of fixed parts: the
+   select box, the picture square, the text, and the action button centered at
+   the end. The hairline under a row starts at the text, not under the picture,
+   so the squares read as one clean column down the list. The song's category
+   (`--ap-vault-accent`, set from `Track.vaultCategory`, falling back to the
+   theme `--ap-accent`) only colors the current song's wash and level bars.
+   Hairlines and tints mix from `--ap-text`, so the row follows the theme
+   instead of assuming a dark page. */
 .ap-vr {
     box-sizing: border-box;
     display: flex;
     align-items: center;
     /* Phones spend their width on the title; every gutter is a character of
        the title you don't get to read. */
-    gap: 6px;
+    gap: 8px;
     width: 100%;
     min-width: 0;
-    padding: 2px 4px 2px 0;
+    padding: 0 0 0 2px;
     border-radius: 12px;
-    border-bottom: 1px solid color-mix(in srgb, var(--ap-text) 4%, transparent);
     background-color: transparent;
     color: var(--ap-text);
     font-family:
@@ -44,8 +45,10 @@
 .ap-vr *::after {
     box-sizing: border-box;
 }
-.ap-vr:hover {
-    background-color: color-mix(in srgb, var(--ap-text) 3%, transparent);
+@media (hover: hover) {
+    .ap-vr:hover {
+        background-color: color-mix(in srgb, var(--ap-text) 3%, transparent);
+    }
 }
 /* The current song: a faint wash of its own color, with the time and the
    level bars saying it is the one playing. */
@@ -54,11 +57,6 @@
 }
 .ap-vr--selected {
     background-color: color-mix(in srgb, var(--ap-vault-accent, var(--ap-accent)) 12%, transparent);
-    border-bottom-color: color-mix(
-        in srgb,
-        var(--ap-vault-accent, var(--ap-accent)) 30%,
-        transparent
-    );
 }
 
 /* The select box: there on every row, but it never competes with the song. */
@@ -103,22 +101,29 @@
     color: var(--ap-vault-accent, var(--ap-accent));
 }
 
-/* The square (SongSquare, song-square.css): the song's artwork, or the mark on
-   a ground tinted by its color. The row only sets its size. */
+/* The square (SongSquare, song-square.css): the song's artwork, or the mark.
+   The row only sets its size. */
 .ap-square.ap-vr__art {
     width: 44px;
     height: 44px;
 }
 
+/* The text and the action button. It is as tall as the row, so the button is
+   centered on the whole row however many lines the text takes, and it carries
+   the hairline, so the line starts where the text starts. */
 .ap-vr__body {
     flex: 1 1 auto;
-    min-width: 0;
-}
-.ap-vr__main {
+    align-self: stretch;
     display: flex;
     align-items: center;
     gap: 6px;
     min-width: 0;
+    padding: 5px 4px 5px 2px;
+    border-bottom: 1px solid color-mix(in srgb, var(--ap-text) 8%, transparent);
+}
+.ap-vr--active .ap-vr__body,
+.ap-vr--selected .ap-vr__body {
+    border-bottom-color: transparent;
 }
 .ap-vr__num {
     min-width: 20px;
@@ -128,9 +133,9 @@
     opacity: 0.5;
     flex-shrink: 0;
 }
-/* The title area (number, title, artist, time) is one tap target that picks
-   the song. It is not a play button: the face has no playback controls, and
-   play, pause, skip and seek all live on the universal controller. */
+/* The text area (number, title, artist, year, time) is one tap target that
+   picks the song. It is not a play button: the face has no playback controls,
+   and play, pause, skip and seek all live on the universal controller. */
 .ap-vr__select {
     flex: 1 1 auto;
     min-width: 0;
@@ -148,6 +153,11 @@
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
 }
+/* The whole row answers a press with its wash; shrinking the text as well
+   reads as a jitter in a list. */
+.ap-vr__select.ap-tap:active:not(:disabled) {
+    transform: none;
+}
 .ap-vr__select:focus-visible {
     outline: 2px solid var(--ap-vault-accent, var(--ap-accent));
     outline-offset: 2px;
@@ -158,7 +168,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
 }
 .ap-vr__title {
     display: flex;
@@ -179,12 +189,12 @@
     display: flex;
     align-items: center;
     min-width: 0;
-    font-size: 11.2px;
+    font-size: 11.5px;
     line-height: 1.3;
 }
 .ap-vr__artist-text {
     min-width: 0;
-    opacity: 0.45;
+    opacity: 0.5;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -207,35 +217,29 @@
     flex-shrink: 0;
 }
 
-/* What kind of song it is, in the same color as its square, then any notes
-   the host passes (where it was routed, its tags). */
-.ap-vr__decisions {
+/* The quiet line under the artist: the year the song was released, then any
+   notes the host passes (where it was routed, its tags). */
+.ap-vr__details {
     display: flex;
     flex-wrap: wrap;
-    gap: 2px 8px;
-    margin: 0;
-    padding: 0 0 4px;
-    font-size: 9.5px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    line-height: 1.4;
-    color: color-mix(in srgb, var(--ap-text) 40%, transparent);
-}
-.ap-vr__kind {
-    color: var(--ap-vault-accent, var(--ap-accent));
-    font-weight: 600;
+    gap: 0 6px;
+    font-size: 11px;
+    line-height: 1.3;
+    letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+    color: color-mix(in srgb, var(--ap-text) 38%, transparent);
 }
 /* A long unbroken note (an id, a hash) wraps inside the row instead of
    pushing past its edge. */
-.ap-vr__decision {
+.ap-vr__detail {
     min-width: 0;
     overflow-wrap: anywhere;
 }
-.ap-vr__decision::before {
+.ap-vr__detail::before {
     content: "· ";
-    opacity: 0.5;
+    opacity: 0.6;
 }
-.ap-vr__decision:first-child::before {
+.ap-vr__detail:first-child::before {
     content: none;
 }
 
@@ -248,7 +252,7 @@
         width: 52px;
         height: 52px;
     }
-    .ap-vr__main {
+    .ap-vr__body {
         gap: 10px;
     }
 }

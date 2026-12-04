@@ -1,4 +1,4 @@
-import { memo, useId, useMemo } from "react"
+import { Fragment, memo, useId, useMemo } from "react"
 import type { CSSProperties } from "react"
 import type { AudioPlayerTheme, Track } from "../types"
 import { useAudioSession } from "../session/AudioSessionContext"
@@ -78,13 +78,13 @@ export interface VaultRowPlayerProps extends AudioPlayerTheme {
     selected?: boolean
     /**
      * The image on the square when the track has no artwork (or its artwork
-     * fails to load), drawn on a ground tinted by the category color. Defaults
-     * to the SEA mark. Pass `null` for the tinted square alone.
+     * fails to load), filling the plain dark square. Defaults to the SEA mark.
+     * Pass `null` for the plain square alone.
      */
     artworkMark?: string | null
     /**
-     * Short notes shown after the kind word on the row's second line, such as
-     * where the song was routed or its tags.
+     * Short notes shown after the release year on the row's quiet line, such
+     * as where the song was routed or its tags.
      */
     notes?: readonly string[]
     className?: string
@@ -127,10 +127,14 @@ const NO_NOTES: readonly string[] = Object.freeze([])
  * the canonical categories.
  *
  * It looks like the row in the Vault app: a flat list row, not a boxed card.
- * The square at the start shows the song's artwork, or the SEA mark on a ground
- * tinted by its category color; the category's name sits in that same color on
- * a quiet second line, with any `notes` after it. Pass `onToggleSelect` for the
- * select box in front of the square.
+ * The square at the start shows the song's artwork, or the SEA mark filling a
+ * plain dark square. Under the title and artist a quiet line carries the
+ * song's `releaseYear`, with any `notes` after it. The category's name is not
+ * shown on the row; its color still marks the current song. The action button
+ * sits centered at the end of the row, and the hairline under the row starts
+ * at the text, as in a music library. Pass `onToggleSelect` for the select box
+ * in front of the square. `FaceGrid` lays these rows out as a scrolling list
+ * with swipe options.
  */
 export const VaultRowPlayer = memo(function VaultRowPlayer({
     track,
@@ -161,6 +165,7 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
     // The tap target's name carries the title, the explicit mark and the play
     // state; the artist line is its description, so it isn't lost to the label.
     const artistId = useId()
+    const detailsId = useId()
     const spokenTitle = track.explicit ? `${versionedTitle}, explicit` : versionedTitle
 
     // The row's built-in immediate commands bind the arc's queue leaves to the
@@ -224,7 +229,11 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
     ]
         .filter(Boolean)
         .join(" ")
-    const hasDecisions = Boolean(category) || notes.length > 0
+    const year = Number.isFinite(track.releaseYear) ? track.releaseYear : undefined
+    const hasDetails = year !== undefined || notes.length > 0
+    const describedBy =
+        [secondaryLine ? artistId : "", hasDetails ? detailsId : ""].filter(Boolean).join(" ") ||
+        undefined
 
     return (
         <div
@@ -252,68 +261,69 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
             )}
             <SongSquare src={track.artwork} mark={artworkMark} className="ap-vr__art" />
             <div className="ap-vr__body">
-                <div className="ap-vr__main">
-                    <button
-                        type="button"
-                        className="ap-vr__select ap-tap"
-                        onClick={handleSelect}
-                        aria-label={
-                            isActive
-                                ? `${spokenTitle}, ${isPlayingThis ? "playing" : "paused"}`
-                                : `Play ${spokenTitle}`
-                        }
-                        aria-describedby={secondaryLine ? artistId : undefined}
-                    >
-                        {number !== undefined && <span className="ap-vr__num">{number}</span>}
-                        <span className="ap-vr__meta">
-                            <span className="ap-vr__title" title={versionedTitle}>
-                                <span className="ap-vr__title-text">{versionedTitle}</span>
-                                {track.explicit && <ExplicitBadge />}
-                            </span>
-                            {secondaryLine && (
-                                <span className="ap-vr__artist" title={secondaryLine}>
-                                    <span id={artistId} className="ap-vr__artist-text">
-                                        {secondaryLine}
-                                    </span>
-                                </span>
-                            )}
+                <button
+                    type="button"
+                    className="ap-vr__select ap-tap"
+                    onClick={handleSelect}
+                    aria-label={
+                        isActive
+                            ? `${spokenTitle}, ${isPlayingThis ? "playing" : "paused"}`
+                            : `Play ${spokenTitle}`
+                    }
+                    aria-describedby={describedBy}
+                >
+                    {number !== undefined && <span className="ap-vr__num">{number}</span>}
+                    <span className="ap-vr__meta">
+                        <span className="ap-vr__title" title={versionedTitle}>
+                            <span className="ap-vr__title-text">{versionedTitle}</span>
+                            {track.explicit && <ExplicitBadge />}
                         </span>
-                        {isActive && (
-                            <span className="ap-vr__time" aria-hidden="true">
-                                <AudioTimeText value="currentTime" fallback={s.currentTime} />
+                        {secondaryLine && (
+                            <span className="ap-vr__artist" title={secondaryLine}>
+                                <span id={artistId} className="ap-vr__artist-text">
+                                    {secondaryLine}
+                                </span>
                             </span>
                         )}
-                        {isPlayingThis && (
-                            <span className="ap-eq ap-vr__eq" aria-hidden="true">
-                                <i />
-                                <i />
-                                <i />
+                        {hasDetails && (
+                            <span id={detailsId} className="ap-vr__details">
+                                {year !== undefined && (
+                                    <span className="ap-vr__detail ap-vr__year">{year}</span>
+                                )}
+                                {notes.map((note, i) => (
+                                    // A note can repeat, so its place in the list keys it.
+                                    // The space between them is for a screen reader, which
+                                    // would otherwise run the year and the notes together.
+                                    <Fragment key={`${i}:${note}`}>
+                                        {" "}
+                                        <span className="ap-vr__detail">{note}</span>
+                                    </Fragment>
+                                ))}
                             </span>
                         )}
-                    </button>
-                    {SHOW_VAULT_ACTION && (
-                        <ArcActionButton
-                            actions={rowActions}
-                            commands={rowCommands}
-                            capabilities={rowCapabilities}
-                            onOpenWorkspace={onOpenWorkspace}
-                            ariaLabel={`Actions for ${track.title}`}
-                            className="ap-vr__action"
-                        />
+                    </span>
+                    {isActive && (
+                        <span className="ap-vr__time" aria-hidden="true">
+                            <AudioTimeText value="currentTime" fallback={s.currentTime} />
+                        </span>
                     )}
-                </div>
-                {hasDecisions && (
-                    <p className="ap-vr__decisions">
-                        {category && (
-                            <span className="ap-vr__decision ap-vr__kind">{category.label}</span>
-                        )}
-                        {notes.map((note, i) => (
-                            // A note can repeat, so its place in the list keys it.
-                            <span key={`${i}:${note}`} className="ap-vr__decision">
-                                {note}
-                            </span>
-                        ))}
-                    </p>
+                    {isPlayingThis && (
+                        <span className="ap-eq ap-vr__eq" aria-hidden="true">
+                            <i />
+                            <i />
+                            <i />
+                        </span>
+                    )}
+                </button>
+                {SHOW_VAULT_ACTION && (
+                    <ArcActionButton
+                        actions={rowActions}
+                        commands={rowCommands}
+                        capabilities={rowCapabilities}
+                        onOpenWorkspace={onOpenWorkspace}
+                        ariaLabel={`Actions for ${track.title}`}
+                        className="ap-vr__action"
+                    />
                 )}
             </div>
         </div>

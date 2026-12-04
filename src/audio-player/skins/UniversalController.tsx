@@ -15,7 +15,7 @@ import "./universal-controller.css"
 export interface UniversalControllerProps extends AudioPlayerTheme {
     /**
      * The image on the song's square when it has no artwork. Defaults to the
-     * SEA mark; `null` leaves the tinted square alone.
+     * SEA mark; `null` leaves the plain square alone.
      */
     artworkMark?: string | null
     /** The controller's accessible name. Defaults to "Player". */
@@ -31,9 +31,9 @@ export interface UniversalControllerProps extends AudioPlayerTheme {
  * previous and next song, and seeking, with the time on either side.
  *
  * It is drawn to match the compact face: the same song square (the artwork, or
- * the SEA mark tinted by the song's category color), the same title and artist
- * lines, and the category color carried into the play button and the
- * position line. It renders nothing until the session has a song. The host
+ * the SEA mark filling a plain dark square), the same title and artist lines,
+ * and the song's category color carried into the play button and the position
+ * line. It renders nothing until the session has a song. The host
  * decides where it sits; it rises into place when it first appears.
  */
 export const UniversalController = memo(function UniversalController({

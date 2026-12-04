@@ -65,7 +65,7 @@ describe("UniversalController", () => {
         const player = screen.getByRole("region", { name: "Player" })
         expect(player).toHaveTextContent("Angel Numbers")
         expect(player).toHaveTextContent("SENSEI")
-        // The same square as the row: no cover, so the SEA mark on the tint.
+        // The same square as the row: no cover, so the SEA mark fills it.
         expect(player.querySelector(".ap-square.ap-uc__art .ap-square__mark")).not.toBeNull()
         // The song's category color carries into the controller.
         expect(player.getAttribute("style")?.toLowerCase()).toContain("--ap-vault-accent: #22d3a6")

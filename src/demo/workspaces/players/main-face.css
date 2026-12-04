@@ -1,31 +1,40 @@
-/* The main face space: a list of compact faces, and the universal controller
-   that appears once a row is tapped. The rows carry their own styles
-   (vault-row.css); this file only lays out the page around them. */
+/* The main face space: the grid of compact faces, and the universal
+   controller that appears once a row is tapped. The rows and the grid carry
+   their own styles (vault-row.css, face-grid.css); this file only lays out the
+   page around them. */
 .wk-mf {
-    display: grid;
-    gap: 12px;
-    min-width: 0;
-}
-/* Rows sit flush, as in the Vault: each row's hairline separates it. */
-.wk-mf__list {
+    position: relative;
     display: flex;
     flex-direction: column;
-    gap: 0;
-    margin: 0;
-    padding: 0;
-    list-style: none;
+    min-width: 0;
+    /* The stage is a fixed window onto the list, so the list scrolls inside
+       it the way it would inside an app, instead of growing the page. */
+    height: min(640px, 72vh);
+    min-height: 0;
+}
+.wk-mf__grid {
+    flex: 1 1 auto;
+}
+/* The controller floats over the bottom of the list; the list keeps this
+   much room under its last row so nothing hides behind it. */
+.wk-mf--controller .wk-mf__grid {
+    --ap-fg-end-space: 108px;
 }
 .wk-mf__hint {
+    flex: none;
     margin: 0;
+    padding: 10px 0 0;
     font-size: 12.5px;
     color: var(--lab-text-faint);
 }
 
-/* The universal controller, pinned to the bottom of the stage while the list
-   scrolls under it. It brings its own surface; this only places it. */
+/* The universal controller, pinned over the bottom of the stage while the
+   list scrolls under it. It brings its own surface; this only places it. */
 .wk-mf__controller {
-    position: sticky;
-    bottom: 12px;
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
     z-index: 2;
 }
 
@@ -45,10 +54,17 @@
 @media (max-width: 760px), (max-height: 500px) {
     .wk-shell .wk-mf {
         flex: 1;
-        align-content: start;
+        height: auto;
         min-height: 0;
-        padding: 12px var(--wk-shell-gutter, 16px);
-        overflow-y: auto;
-        overscroll-behavior: contain;
+    }
+    .wk-shell .wk-mf__grid {
+        padding-inline: var(--wk-shell-gutter, 16px);
+    }
+    .wk-shell .wk-mf__hint {
+        padding: 10px var(--wk-shell-gutter, 16px);
+    }
+    .wk-shell .wk-mf__controller {
+        right: var(--wk-shell-gutter, 16px);
+        left: var(--wk-shell-gutter, 16px);
     }
 }
