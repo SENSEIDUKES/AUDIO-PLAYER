@@ -112,3 +112,27 @@ it("offers Add to a playlist and Delete behind a swipe to the left", async () =>
     expect(document.querySelectorAll(".ap-fg__row")).toHaveLength(rowsBefore - 1)
     expect(row).not.toBeInTheDocument()
 })
+
+/* A deleted song must not come back around: it leaves the queue as well as
+   the list. The song that is playing is let play on, and leaves the queue
+   once another song takes over. */
+it("takes a deleted song out of what plays, the current one once it is no longer current", async () => {
+    window.history.replaceState(null, "", "/?list=set")
+    render(<MainFaceWorkspace />)
+    // Delete the current song: its row goes, and it is still the session's song.
+    const current = openOptions(/^Angel Numbers, paused/, "ArrowLeft")
+    await act(async () => {
+        fireEvent.click(option(current, "Delete"))
+    })
+    expect(current).not.toBeInTheDocument()
+
+    // Another song takes over; going back does not reach the deleted one.
+    await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /^Play Forces/ }))
+    })
+    expect(player().querySelector(".ap-uc__title-text")).toHaveTextContent("Forces")
+    await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Previous song" }))
+    })
+    expect(player().querySelector(".ap-uc__title-text")).toHaveTextContent("Forces")
+})

@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useId, useMemo, useState } from "react"
 import {
     AudioSessionProvider,
     FaceGrid,
@@ -228,10 +228,6 @@ function CompactFaceStage({
     append: Append
 }) {
     const s = useAudioSession()
-    // The options read the session through a ref, so a playback tick doesn't
-    // rebuild them (and every row with them).
-    const sessionRef = useRef(s)
-    sessionRef.current = s
     // Tagging is off until a row's shelf option turns it on: only then do the
     // rows show their boxes.
     const [tagging, setTagging] = useState(false)
@@ -329,8 +325,8 @@ function CompactFaceStage({
         },
         [append]
     )
-    // Delete takes the row out of this list, and the song out of what plays
-    // next. A song that is playing right now plays on to its end.
+    // Delete takes the row out of this list. The song leaves what plays next
+    // in the effect below.
     const remove = useCallback(
         (track: Track) => {
             const key = keyOf(track)
@@ -341,12 +337,21 @@ function CompactFaceStage({
                 next.delete(key)
                 return next
             })
-            const session = sessionRef.current
-            session.removeFromQueue(session.queue.findIndex((queued) => keyOf(queued) === key))
             append(`delete → “${track.title}” removed from the list`, "warn")
         },
         [append]
     )
+    // A deleted song leaves the queue too, one at a time as the queue settles.
+    // The song that is playing right now is let play on, and leaves once
+    // another song takes over, so it can't come back around.
+    const { queue, currentIndex, removeFromQueue } = s
+    useEffect(() => {
+        if (!removed.size) return
+        const index = queue.findIndex(
+            (queued, i) => i !== currentIndex && removed.has(keyOf(queued))
+        )
+        if (index >= 0) removeFromQueue(index)
+    }, [removed, queue, currentIndex, removeFromQueue])
     // The options a row slides aside for. The first of each side sits at the
     // edge, and a long swipe runs it.
     const leadingActions = useMemo<readonly FaceGridAction[]>(
