@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AudioSessionProvider, useAudioSession } from "../../session/AudioSessionContext"
 import type { Track } from "../../types"
 import { FaceGrid } from "../FaceGrid"
-import type { FaceGridAction } from "../FaceGrid"
+import type { FaceGridAction, FaceGridProps } from "../FaceGrid"
 import { VaultRowPlayer } from "../VaultRowPlayer"
 
 vi.mock("../../automix/silenceAnalysis", () => ({
@@ -74,7 +74,7 @@ describe("FaceGrid", () => {
         vi.restoreAllMocks()
     })
 
-    function renderGrid(props: Partial<React.ComponentProps<typeof FaceGrid>> = {}) {
+    function renderGrid(props: Partial<FaceGridProps> = {}) {
         return render(
             <AudioSessionProvider initialQueue={[FIRST]}>
                 <FaceGrid tracks={TRACKS} {...props} />
