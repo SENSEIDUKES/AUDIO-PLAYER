@@ -225,6 +225,12 @@
     color: var(--ap-vault-accent, var(--ap-accent));
     font-weight: 600;
 }
+/* A long unbroken note (an id, a hash) wraps inside the row instead of
+   pushing past its edge. */
+.ap-vr__decision {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
 .ap-vr__decision::before {
     content: "· ";
     opacity: 0.5;

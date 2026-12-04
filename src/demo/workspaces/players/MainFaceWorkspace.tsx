@@ -59,6 +59,23 @@ function isRowArt(value: string): value is RowArt {
     return ART_OPTIONS.some((option) => option.value === value)
 }
 
+/**
+ * Tag each song with this space's picture and a rotating category, so the
+ * color system shows. The session plays these same tagged songs, so the row
+ * and the universal controller always show the same picture and color.
+ */
+function decorateTracks(
+    tracks: readonly Track[],
+    rowArt: RowArt,
+    categories: readonly string[]
+): Track[] {
+    return tracks.map((track, i) => ({
+        ...track,
+        artwork: rowArt === "cover" ? (track.artwork ?? NO_LUCK_COVER) : undefined,
+        vaultCategory: categories.length ? categories[i % categories.length] : undefined,
+    }))
+}
+
 const SHELL_TABS: readonly ShellTab[] = [
     { id: "face", label: "Face" },
     { id: "controls", label: "Controls" },
@@ -102,18 +119,14 @@ function shareCommands(track: Track, append: Append): ArcCommandHost["commands"]
 function CompactFaceStage({
     tracks,
     rowMenu,
-    rowArt,
     studioScout,
-    categories,
     controllerShown,
     onShowController,
     append,
 }: {
     tracks: readonly Track[]
     rowMenu: RowMenu
-    rowArt: RowArt
     studioScout: boolean
-    categories: readonly string[]
     controllerShown: boolean
     onShowController: () => void
     append: Append
@@ -123,25 +136,15 @@ function CompactFaceStage({
     const [route, setRoute] = useState<WorkspaceRoute | null>(null)
     const entitlements = useMemo(() => ({ studioScout }), [studioScout])
     const vaultActions = useMemo(() => buildVaultTrackArcActions({ entitlements }), [entitlements])
-    // Tag rows with rotating categories so the color system shows, and build
-    // each row's commands once, so a playback tick doesn't redraw every row.
+    // Build each row's commands once, so a playback tick doesn't redraw every row.
     const rows = useMemo(
         () =>
-            tracks.map((track, i) => {
-                const tagged: Track = {
-                    ...track,
-                    artwork: rowArt === "cover" ? (track.artwork ?? NO_LUCK_COVER) : undefined,
-                    vaultCategory: categories.length
-                        ? categories[i % categories.length]
-                        : undefined,
-                }
-                return {
-                    key: track.id ?? track.title,
-                    track: tagged,
-                    commands: shareCommands(tagged, append),
-                }
-            }),
-        [tracks, rowArt, categories, append]
+            tracks.map((track) => ({
+                key: track.id ?? track.title,
+                track,
+                commands: shareCommands(track, append),
+            })),
+        [tracks, append]
     )
 
     const toggleSelect = useCallback(
@@ -233,6 +236,13 @@ export function MainFaceWorkspace() {
         ],
         [registered]
     )
+    const tracks = useMemo(
+        () => decorateTracks(TRACK_SETS[trackSetId].tracks, rowArt, categories),
+        [trackSetId, rowArt, categories]
+    )
+    // A new picture or category list starts a fresh session (as a new track set
+    // does), so the songs it plays carry the same picture and color as the rows.
+    const sessionKey = `${trackSetId}:${rowArt}:${categories.join("|")}`
 
     const register = () => {
         const name = label.trim()
@@ -245,7 +255,7 @@ export function MainFaceWorkspace() {
     }
 
     return (
-        <AudioSessionProvider key={trackSetId} initialQueue={TRACK_SETS[trackSetId].tracks}>
+        <AudioSessionProvider key={sessionKey} initialQueue={tracks}>
             <MobileShell tabs={SHELL_TABS}>
                 <SplitLayout
                     stage={
@@ -253,13 +263,11 @@ export function MainFaceWorkspace() {
                             <ShellPanel tab="face" fill>
                                 <WidthFrame width={parseStageWidth(widthParam)}>
                                     <CompactFaceStage
-                                        tracks={TRACK_SETS[trackSetId].tracks}
+                                        tracks={tracks}
                                         rowMenu={rowMenu}
-                                        rowArt={rowArt}
                                         studioScout={studioScout}
                                         controllerShown={controllerShown}
                                         onShowController={showController}
-                                        categories={categories}
                                         append={append}
                                     />
                                 </WidthFrame>

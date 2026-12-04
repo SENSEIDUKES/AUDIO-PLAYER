@@ -140,3 +140,32 @@ describe("VaultRowPlayer — picture square fallbacks", () => {
         expect(document.querySelector(".ap-vr__art")).not.toBeNull()
     })
 })
+
+describe("VaultRowPlayer — notes", () => {
+    afterEach(() => {
+        cleanup()
+    })
+
+    function notesShown(): string[] {
+        return Array.from(document.querySelectorAll(".ap-vr__decision")).map(
+            (el) => el.textContent ?? ""
+        )
+    }
+
+    it("keeps repeated notes and drops the old ones when the list changes", () => {
+        const track: Track = { ...FIRST, vaultCategory: "mix" }
+        const { rerender } = render(
+            <AudioSessionProvider initialQueue={[track]}>
+                <VaultRowPlayer track={track} notes={["Hook", "Hook", "Radio"]} />
+            </AudioSessionProvider>
+        )
+        expect(notesShown()).toEqual(["Mix", "Hook", "Hook", "Radio"])
+
+        rerender(
+            <AudioSessionProvider initialQueue={[track]}>
+                <VaultRowPlayer track={track} notes={["Radio", "Hook"]} />
+            </AudioSessionProvider>
+        )
+        expect(notesShown()).toEqual(["Mix", "Radio", "Hook"])
+    })
+})

@@ -307,8 +307,9 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
                         {category && (
                             <span className="ap-vr__decision ap-vr__kind">{category.label}</span>
                         )}
-                        {notes.map((note) => (
-                            <span key={note} className="ap-vr__decision">
+                        {notes.map((note, i) => (
+                            // A note can repeat, so its place in the list keys it.
+                            <span key={`${i}:${note}`} className="ap-vr__decision">
                                 {note}
                             </span>
                         ))}
