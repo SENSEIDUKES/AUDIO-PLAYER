@@ -107,19 +107,19 @@ interface OpenRowHub {
 
 function createOpenRowHub(): OpenRowHub {
     let current: { close: () => void; row: HTMLElement } | null = null
-    let pressed: (() => void) | null = null
+    // Every row with a finger on it: two fingers can rest on two rows.
+    const pressed = new Set<() => void>()
     return {
         press(letGo) {
-            pressed = letGo
+            pressed.add(letGo)
         },
         lift(letGo) {
-            if (pressed === letGo) pressed = null
+            pressed.delete(letGo)
         },
         newPress() {
-            if (!pressed) return
-            const letGo = pressed
-            pressed = null
-            letGo()
+            const stale = [...pressed]
+            pressed.clear()
+            for (const letGo of stale) letGo()
         },
         claim(close, row) {
             if (current && current.close !== close) current.close()
@@ -146,8 +146,10 @@ function createOpenRowHub(): OpenRowHub {
 
 interface Drag {
     pointerId: number
-    /** What the finger came down on: its touch keeps reporting there. */
+    /** What the finger came down on, to tell its touch from another finger's. */
     target: EventTarget
+    /** The finger's own touch, once the phone has named it. */
+    touchId?: number
     /** Where the pointer was when the swipe (or the wait for one) began. */
     startX: number
     startY: number
@@ -403,11 +405,21 @@ function FaceGridRow({
     // Some phones don't always say a finger lifted in the way the row is
     // listening for. The touch's own end always arrives, so it ends the swipe
     // too; when the usual signal came first there is nothing left to do. Only
-    // the swipe's own finger counts: one resting elsewhere on the screen must
-    // not hold the row, and one lifting elsewhere on the row must not end it.
+    // the finger that began the swipe counts, so the row learns that finger's
+    // touch as it lands (right after the press) and ends on that touch alone:
+    // another finger lifting, on this row or anywhere else, changes nothing.
+    const onTouchStart = (event: ReactTouchEvent<HTMLLIElement>) => {
+        const d = drag.current
+        if (!d || d.touchId !== undefined || event.target !== d.target) return
+        d.touchId = event.changedTouches[0]?.identifier
+    }
     const onTouchEnd = (event: ReactTouchEvent<HTMLLIElement>, cancelled: boolean) => {
-        if (event.target !== drag.current?.target || event.targetTouches.length > 0) return
-        finishDrag(cancelled, event.timeStamp)
+        const touchId = drag.current?.touchId
+        if (touchId === undefined) return
+        const lifted = Array.from(event.changedTouches).some(
+            (touch) => touch.identifier === touchId
+        )
+        if (lifted) finishDrag(cancelled, event.timeStamp)
     }
 
     // A tap on the face of an open row closes it; it doesn't pick the song.
@@ -513,6 +525,7 @@ function FaceGridRow({
             onLostPointerCapture={(event) => {
                 if (event.target === event.currentTarget) endDrag(event, false)
             }}
+            onTouchStart={onTouchStart}
             onTouchEnd={(event) => onTouchEnd(event, false)}
             onTouchCancel={(event) => onTouchEnd(event, true)}
             onClickCapture={onClickCapture}

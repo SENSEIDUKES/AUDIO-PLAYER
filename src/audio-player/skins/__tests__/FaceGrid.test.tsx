@@ -314,29 +314,76 @@ describe("FaceGrid", () => {
        next swipe, because of it. */
     it("finishes a swipe on the touch's own end when the lift is never reported", () => {
         renderGrid()
-        act(() => drag("Forces", 80, 0, { release: false }))
+        const face = faceOf("Forces")
+        act(() => {
+            fireEvent.pointerDown(face, {
+                pointerId: 1,
+                pointerType: "touch",
+                clientX: 200,
+                clientY: 100,
+            })
+            // The phone names the finger's touch right after the press.
+            fireEvent.touchStart(face, { changedTouches: [{ identifier: 5, target: face }] })
+            for (let i = 1; i <= 8; i++) {
+                fireEvent.pointerMove(face, {
+                    pointerId: 1,
+                    pointerType: "touch",
+                    clientX: 200 + 10 * i,
+                    clientY: 100,
+                })
+            }
+        })
         expect(rowOf("Forces").classList.contains("ap-fg__row--dragging")).toBe(true)
 
-        // A finger lifting somewhere else on the row is not the swipe's.
+        // A second finger landing on, then lifting from, the same face is not
+        // the swipe's finger.
         act(() => {
-            fireEvent.touchEnd(rowOf("Forces").querySelector(".ap-vr__action")!, {
-                touches: [],
-                targetTouches: [],
-            })
+            fireEvent.touchStart(face, { changedTouches: [{ identifier: 9, target: face }] })
+            fireEvent.touchEnd(face, { changedTouches: [{ identifier: 9, target: face }] })
         })
         expect(rowOf("Forces").classList.contains("ap-fg__row--dragging")).toBe(true)
 
         // The swipe's own finger lifts, while another still rests on the screen.
         act(() => {
-            fireEvent.touchEnd(faceOf("Forces"), {
+            fireEvent.touchEnd(face, {
                 touches: [{ identifier: 7, target: document.body }],
-                targetTouches: [],
+                changedTouches: [{ identifier: 5, target: face }],
             })
         })
         const row = rowOf("Forces")
         expect(row).toHaveAttribute("data-open", "leading")
         expect(offsetOf(row)).toBe(124)
         expect(row.classList.contains("ap-fg__row--dragging")).toBe(false)
+    })
+
+    it("lets go of every unfinished swipe when a second finger pressed another row", () => {
+        renderGrid()
+        act(() => drag("Forces", 80, 0, { release: false }))
+        // A second finger rests on another row: not a new press.
+        act(() => {
+            fireEvent.pointerDown(faceOf("Tell Me"), {
+                pointerId: 2,
+                pointerType: "touch",
+                isPrimary: false,
+                clientX: 200,
+                clientY: 160,
+            })
+        })
+        expect(rowOf("Forces").classList.contains("ap-fg__row--dragging")).toBe(true)
+
+        // Neither end is reported. The next press lets go of both rows.
+        act(() => {
+            fireEvent.pointerDown(document.body, {
+                pointerId: 3,
+                pointerType: "touch",
+                isPrimary: true,
+            })
+        })
+        expect(looksMoved(rowOf("Forces"))).toBe(false)
+        act(() => drag("Forces", 80))
+        expect(rowOf("Forces")).toHaveAttribute("data-open", "leading")
+        act(() => drag("Tell Me", 80))
+        expect(rowOf("Tell Me")).toHaveAttribute("data-open", "leading")
     })
 
     it("lets go of a swipe that never ended once another press begins", () => {
