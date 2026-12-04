@@ -96,8 +96,9 @@ export const WORKSHOP_ENTRIES: readonly WorkshopEntry[] = [
             "The compact face in its grid: a list of song rows that scrolls like a music library and slides aside for options, where a tap brings up the universal controller.",
         status: "partial",
         working: [
-            "Song rows drawn like the Vault's: the picture square (cover or SEA mark), a flat row, the release year and a select box",
-            "The grid: the list scrolls on its own, and a row swipes right for Play Next and Play Later or left for Select and Copy link",
+            "Song rows drawn like the Vault's: the picture square (cover or SEA mark), a flat row and the release year",
+            "The grid: the list scrolls on its own, and a row swipes right for Share and the shelf or left for Add to a playlist and Delete",
+            "Tagging stays hidden until the shelf turns it on: the boxes appear with that row ticked, and the shelf puts them away again",
             "A long swipe runs a side's first option; the arrow keys reach the same options",
             "The category word (Mix, Demo, Master) at the end of each row, with the level bars beside it while the song plays",
             "Category colors on the word, the playing row and the controller, including categories you register here",
@@ -109,6 +110,7 @@ export const WORKSHOP_ENTRIES: readonly WorkshopEntry[] = [
         ],
         placeholders: [
             "Neither the face nor the controller is in the Vault yet; the Vault still runs its old player.",
+            "Add to a playlist opens the playlists screen, which is not built yet; Delete only takes the row out of this page until it reloads.",
         ],
         sources: [
             "src/audio-player/skins/VaultRowPlayer.tsx",

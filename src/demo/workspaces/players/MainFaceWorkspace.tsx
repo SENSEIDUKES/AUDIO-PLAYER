@@ -1,8 +1,8 @@
-import { useCallback, useId, useMemo, useState } from "react"
+import { useCallback, useEffect, useId, useMemo, useState } from "react"
 import {
     AudioSessionProvider,
     FaceGrid,
-    SEISaveIcon,
+    SEIDeleteIcon,
     UniversalController,
     VaultRowPlayer,
     buildVaultTrackArcActions,
@@ -36,15 +36,18 @@ import {
     parseStageWidth,
     useEventLog,
 } from "../../workshop/ui"
+import type { ReactNode } from "react"
 import type { ShellTab } from "../../workshop/ui"
 import { SessionController, SessionReadout } from "../shared/session"
 import "./main-face.css"
 
 /* The main face space: where the compact face is designed. It starts from the
    v4 Vault face (VaultRowPlayer), restored as the base, and looks like the row
-   in the Vault app: the picture square, the select box, the flat row and the
-   release year. The rows sit in the grid (FaceGrid), which scrolls like a
-   music library's song list and lets a row slide aside for options. The face
+   in the Vault app: the picture square, the flat row and the release year. The
+   rows sit in the grid (FaceGrid), which scrolls like a music library's song
+   list and lets a row slide aside for options: right for tagging and Share,
+   left for Add to a playlist and Delete. The tagging boxes stay hidden until
+   the shelf option turns tagging on. The face
    has no playback controls of its own: tapping a row starts that song and
    shows the universal controller, which owns play, pause, skip and seek. Each
    row keeps its action button and menu; the menu itself has its own space
@@ -64,8 +67,8 @@ function isRowArt(value: string): value is RowArt {
     return ART_OPTIONS.some((option) => option.value === value)
 }
 
-/** The page's own picture for its Copy link option, as a host would bring one. */
-function LinkGlyph() {
+/** The page's own pictures for its swipe options, as a host would bring them. */
+function Glyph({ children }: { children: ReactNode }) {
     return (
         <svg
             viewBox="0 0 24 24"
@@ -76,9 +79,34 @@ function LinkGlyph() {
             strokeLinejoin="round"
             aria-hidden="true"
         >
-            <path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5" />
-            <path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5" />
+            {children}
         </svg>
+    )
+}
+
+/** The shelf: turns tagging on and off. */
+function ShelfGlyph() {
+    return (
+        <Glyph>
+            <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
+        </Glyph>
+    )
+}
+
+function ShareGlyph() {
+    return (
+        <Glyph>
+            <path d="M12 15V3M8 7l4-4 4 4" />
+            <path d="M5 11v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8" />
+        </Glyph>
+    )
+}
+
+function PlusGlyph() {
+    return (
+        <Glyph>
+            <path d="M12 5v14M5 12h14" />
+        </Glyph>
     )
 }
 
@@ -149,25 +177,38 @@ function categoryId(label: string): string {
 
 type Append = ReturnType<typeof useEventLog>["append"]
 
+/** The name a song goes by in this page's selection and its list. */
+function keyOf(track: Track): string {
+    return track.id ?? track.title
+}
+
+/** The link this page shares for a song. */
+function linkOf(track: Track): string {
+    return track.audioFile ?? ""
+}
+
+/** Copy a song's link, and say in the event log how it went. */
+function copyLink(track: Track, append: Append, from: string) {
+    if (!navigator.clipboard) {
+        append(`${from} → clipboard unavailable`, "warn")
+        return
+    }
+    navigator.clipboard.writeText(linkOf(track)).then(
+        () => append(`${from} → link to “${track.title}” copied`, "ok"),
+        () => append(`${from} → copy failed`, "error")
+    )
+}
+
 /** Share commands for a row's menu: Email opens a mail draft, Copy link copies the song's link. */
 function shareCommands(track: Track, append: Append): ArcCommandHost["commands"] {
-    const url = track.audioFile ?? ""
+    const url = linkOf(track)
     return {
         "share.email": () => {
             window.location.href = `mailto:?subject=${encodeURIComponent(
                 `${track.title} by ${track.artist ?? ""}`
             )}&body=${encodeURIComponent(url)}`
         },
-        "share.url": () => {
-            if (!navigator.clipboard) {
-                append("share.url → clipboard unavailable", "warn")
-                return
-            }
-            navigator.clipboard.writeText(url).then(
-                () => append(`share.url → link to “${track.title}” copied`, "ok"),
-                () => append("share.url → copy failed", "error")
-            )
-        },
+        "share.url": () => copyLink(track, append, "share.url"),
     }
 }
 
@@ -187,7 +228,11 @@ function CompactFaceStage({
     append: Append
 }) {
     const s = useAudioSession()
+    // Tagging is off until a row's shelf option turns it on: only then do the
+    // rows show their boxes.
+    const [tagging, setTagging] = useState(false)
     const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
+    const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set())
     const [route, setRoute] = useState<WorkspaceRoute | null>(null)
     const entitlements = useMemo(() => ({ studioScout }), [studioScout])
     const vaultActions = useMemo(() => buildVaultTrackArcActions({ entitlements }), [entitlements])
@@ -195,23 +240,27 @@ function CompactFaceStage({
     const rows = useMemo(
         () =>
             tracks.map((track) => ({
-                key: track.id ?? track.title,
+                key: keyOf(track),
                 track,
                 commands: shareCommands(track, append),
             })),
         [tracks, append]
     )
+    const shown = useMemo(
+        () => (removed.size ? tracks.filter((track) => !removed.has(keyOf(track))) : tracks),
+        [tracks, removed]
+    )
 
     const toggleSelect = useCallback(
         (track: Track) => {
-            const key = track.id ?? track.title
+            const key = keyOf(track)
             setSelected((prev) => {
                 const next = new Set(prev)
                 if (next.has(key)) next.delete(key)
                 else next.add(key)
                 return next
             })
-            append(`select box on “${track.title}”`)
+            append(`tag box on “${track.title}”`)
         },
         [append]
     )
@@ -231,25 +280,110 @@ function CompactFaceStage({
         },
         [onShowController, append]
     )
-    // The options a row slides aside for. Swiping right keeps the grid's own
-    // (Play Next, Play Later); swiping left shows these two from the page.
+
+    // The shelf: the first press shows the boxes and ticks the row it was
+    // pressed on; the next one puts them away and lets the ticks go.
+    const toggleTagging = useCallback(
+        (track: Track) => {
+            setTagging(!tagging)
+            setSelected(tagging ? new Set() : new Set([keyOf(track)]))
+            append(tagging ? "shelf → tagging off" : `shelf → tagging on, “${track.title}” ticked`)
+        },
+        [tagging, append]
+    )
+    // Share hands the song to the device's share sheet, or copies its link
+    // where there isn't one.
+    const share = useCallback(
+        (track: Track) => {
+            if (typeof navigator.share !== "function") {
+                copyLink(track, append, "share")
+                return
+            }
+            const url = linkOf(track)
+            navigator
+                .share({
+                    title: track.title,
+                    text: [track.title, track.artist].filter(Boolean).join(" by "),
+                    ...(url ? { url } : null),
+                })
+                .then(
+                    () => append(`share → “${track.title}” sent to the share sheet`, "ok"),
+                    (error: unknown) => {
+                        // Closing the sheet without sharing is not a failure.
+                        if ((error as { name?: string } | null)?.name === "AbortError") return
+                        append("share → the share sheet failed", "error")
+                    }
+                )
+        },
+        [append]
+    )
+    // There are no playlists yet, so this opens the screen that will hold them.
+    const addToPlaylist = useCallback(
+        (track: Track) => {
+            setRoute("library:playlists")
+            append(`add “${track.title}” to a playlist → open library:playlists`)
+        },
+        [append]
+    )
+    // Delete takes the row out of this list. The song leaves what plays next
+    // in the effect below.
+    const remove = useCallback(
+        (track: Track) => {
+            const key = keyOf(track)
+            setRemoved((prev) => new Set(prev).add(key))
+            setSelected((prev) => {
+                if (!prev.has(key)) return prev
+                const next = new Set(prev)
+                next.delete(key)
+                return next
+            })
+            append(`delete → “${track.title}” removed from the list`, "warn")
+        },
+        [append]
+    )
+    // A deleted song leaves the queue too, one at a time as the queue settles.
+    // The song that is playing right now is let play on, and leaves once
+    // another song takes over, so it can't come back around.
+    const { queue, currentIndex, removeFromQueue } = s
+    useEffect(() => {
+        if (!removed.size) return
+        const index = queue.findIndex(
+            (queued, i) => i !== currentIndex && removed.has(keyOf(queued))
+        )
+        if (index >= 0) removeFromQueue(index)
+    }, [removed, queue, currentIndex, removeFromQueue])
+    // The options a row slides aside for. The first of each side sits at the
+    // edge, and a long swipe runs it.
+    const leadingActions = useMemo<readonly FaceGridAction[]>(
+        () => [
+            { id: "share", label: "Share", icon: <ShareGlyph />, onAction: share },
+            {
+                id: "tagging",
+                label: tagging ? "Stop tagging" : "Tag songs",
+                icon: <ShelfGlyph />,
+                tone: "neutral",
+                onAction: toggleTagging,
+            },
+        ],
+        [share, tagging, toggleTagging]
+    )
     const trailingActions = useMemo<readonly FaceGridAction[]>(
         () => [
             {
-                id: "select",
-                label: "Select",
-                icon: <SEISaveIcon size={20} />,
-                onAction: toggleSelect,
+                id: "add-to-playlist",
+                label: "Add to a playlist",
+                icon: <PlusGlyph />,
+                onAction: addToPlaylist,
             },
             {
-                id: "copy-link",
-                label: "Copy link",
-                icon: <LinkGlyph />,
-                color: "#0a84ff",
-                onAction: (track) => shareCommands(track, append)?.["share.url"]?.(),
+                id: "delete",
+                label: "Delete",
+                icon: <SEIDeleteIcon size={20} />,
+                tone: "danger",
+                onAction: remove,
             },
         ],
-        [toggleSelect, append]
+        [addToPlaylist, remove]
     )
     // The controller opens the same menu as the row of the song it is playing.
     const currentTrack = s.currentTrack
@@ -265,7 +399,7 @@ function CompactFaceStage({
                 <VaultRowPlayer
                     track={track}
                     selected={row ? selected.has(row.key) : false}
-                    onToggleSelect={toggleSelect}
+                    onToggleSelect={tagging ? toggleSelect : undefined}
                     actions={rowMenu === "vault" ? vaultActions : undefined}
                     entitlements={entitlements}
                     activePluginIds={s.pluginNames}
@@ -278,6 +412,7 @@ function CompactFaceStage({
         [
             rowsByTrack,
             selected,
+            tagging,
             toggleSelect,
             rowMenu,
             vaultActions,
@@ -292,8 +427,9 @@ function CompactFaceStage({
             <FaceGrid
                 className="wk-mf__grid"
                 label="Compact face rows"
-                tracks={tracks}
+                tracks={shown}
                 renderFace={renderFace}
+                leadingActions={leadingActions}
                 trailingActions={trailingActions}
             />
             {controllerShown ? (
@@ -404,7 +540,7 @@ export function MainFaceWorkspace() {
                                 >
                                     <EventLog
                                         lines={lines}
-                                        empty="Tap a row, or open a row's menu."
+                                        empty="Tap a row, swipe one, or open a row's menu."
                                     />
                                 </Panel>
                             </ShellPanel>
@@ -515,15 +651,19 @@ export function MainFaceWorkspace() {
                                 </Panel>
                                 <Note>
                                     The base is the v4 Vault face (VaultRowPlayer), with the picture
-                                    square, select box and flat row the Vault app gives it, and the
-                                    release year on its quiet line. The rows sit in the grid
-                                    (FaceGrid): it scrolls like a music library, and a row slides
-                                    right for Play Next and Play Later or left for Select and Copy
-                                    link. A long swipe runs the first option. The long list repeats
-                                    the set so there is something to scroll; a blank release year
-                                    hides that line. A tap on a row starts the song, and the
-                                    universal controller does the rest. Registered categories last
-                                    until this tab reloads.
+                                    square and flat row the Vault app gives it, and the release year
+                                    on its quiet line. The rows sit in the grid (FaceGrid): it
+                                    scrolls like a music library, and a row slides right for Share
+                                    and the shelf, or left for Add to a playlist and Delete. The
+                                    shelf turns tagging on (the boxes appear, with that row ticked)
+                                    and off again. A long swipe runs the option at the edge: Share,
+                                    or Add to a playlist. Playlists are not built yet, so the plus
+                                    opens the screen that will hold them, and Delete only takes the
+                                    row out of this page until it reloads. Play Next and Play Later
+                                    are in each row's menu. The long list repeats the set so there
+                                    is something to scroll; a blank release year hides that line. A
+                                    tap on a row starts the song, and the universal controller does
+                                    the rest. Registered categories last until this tab reloads.
                                 </Note>
                             </ShellPanel>
                         </>
