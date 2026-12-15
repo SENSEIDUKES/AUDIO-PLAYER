@@ -97,7 +97,14 @@ export function resolveTrackWord(
     track: Pick<Track, "badge" | "vaultCategory"> | null | undefined
 ): TrackWord | null {
     if (!track) return null
-    const text = track.badge?.text?.trim()
-    if (text) return { label: text, color: track.badge?.color || undefined }
+    // Tracks come from host data (JSON), so the badge is checked as it arrives,
+    // not as its type promises: a missing or non-string word falls back to the
+    // Vault category instead of breaking the row.
+    const badge = track.badge
+    const text = typeof badge?.text === "string" ? badge.text.trim() : ""
+    if (text) {
+        const color = typeof badge?.color === "string" && badge.color ? badge.color : undefined
+        return { label: text, color }
+    }
     return getVaultCategoryMeta(track.vaultCategory)
 }

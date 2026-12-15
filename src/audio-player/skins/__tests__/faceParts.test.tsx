@@ -95,6 +95,13 @@ describe("face parts — the word", () => {
         expect(resolveTrackWord({ badge: { text: " " } })).toBeNull()
         expect(resolveTrackWord(undefined)).toBeNull()
     })
+
+    it("falls back when host data sends a badge that isn't a word", () => {
+        const odd = [{}, { text: 5 }, { text: "Dry", color: 7 }] as unknown as Track["badge"][]
+        expect(resolveTrackWord({ badge: odd[0], vaultCategory: "mix" })?.label).toBe("Mix")
+        expect(resolveTrackWord({ badge: odd[1], vaultCategory: "mix" })?.label).toBe("Mix")
+        expect(resolveTrackWord({ badge: odd[2] })).toEqual({ label: "Dry", color: undefined })
+    })
 })
 
 describe("face parts — on the row, the controller and the grid", () => {
