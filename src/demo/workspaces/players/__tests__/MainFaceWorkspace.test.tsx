@@ -159,7 +159,7 @@ it("starts a custom mix from what was showing when one part is flipped", async (
     const { container } = render(<MainFaceWorkspace />)
 
     await act(async () => {
-        fireEvent.click(screen.getByRole("switch", { name: /^Picture/ }))
+        fireEvent.click(screen.getByRole("button", { name: "Picture", pressed: false }))
     })
     expect(window.location.search).toContain("parts=custom")
     expect(container.querySelector(".ap-vr__art")).not.toBeNull()

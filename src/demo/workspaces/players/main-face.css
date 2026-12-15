@@ -68,3 +68,40 @@
         left: var(--wk-shell-gutter, 16px);
     }
 }
+
+/* The Parts tab: one pill per part, three to a line, lit when the part shows,
+   so every part fits one phone screen. */
+.wk-mf__parts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+}
+.wk-mf__part {
+    min-height: 36px;
+    padding: 6px 8px;
+    border: 1px solid var(--lab-border);
+    border-radius: 999px;
+    background: none;
+    color: var(--lab-text-faint);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    transition:
+        background-color 0.15s ease,
+        color 0.15s ease,
+        border-color 0.15s ease;
+}
+.wk-mf__part[aria-pressed="true"] {
+    border-color: color-mix(in srgb, var(--lab-accent) 60%, transparent);
+    background-color: color-mix(in srgb, var(--lab-accent) 22%, transparent);
+    color: var(--lab-text);
+}
+.wk-mf__part:focus-visible {
+    outline: 2px solid var(--lab-accent);
+    outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+    .wk-mf__part {
+        transition: none;
+    }
+}

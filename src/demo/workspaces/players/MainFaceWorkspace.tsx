@@ -137,14 +137,14 @@ const PRESET_PARTS: Record<Exclude<PartsPreset, "custom">, Readonly<FaceParts>> 
 /** Each part's switch, in the order it sits on the row. */
 const PART_SWITCHES: ReadonlyArray<{ part: keyof FaceParts; label: string; hint?: string }> = [
     { part: "art", label: "Picture", hint: "The song square" },
-    { part: "play", label: "Play button", hint: "Play and pause on the row itself" },
+    { part: "play", label: "Play", hint: "Play and pause on the row itself" },
     { part: "artist", label: "Artist" },
-    { part: "year", label: "Release year" },
+    { part: "year", label: "Year", hint: "The release year" },
     { part: "time", label: "Time", hint: "On the playing row" },
-    { part: "levels", label: "Level bars", hint: "On the playing row" },
+    { part: "levels", label: "Levels", hint: "The level bars on the playing row" },
     { part: "word", label: "Word", hint: "At the end of the row" },
-    { part: "menu", label: "Menu button" },
-    { part: "swipe", label: "Swipe options" },
+    { part: "menu", label: "Menu", hint: "The menu button" },
+    { part: "swipe", label: "Swipe", hint: "The swipe options" },
 ]
 
 /** Where the word at the end of each row comes from. */
@@ -219,6 +219,7 @@ function decorateTracks(
 
 const SHELL_TABS: readonly ShellTab[] = [
     { id: "face", label: "Face" },
+    { id: "parts", label: "Parts" },
     { id: "controls", label: "Controls" },
     { id: "state", label: "State" },
 ]
@@ -516,6 +517,7 @@ function CompactFaceStage({
 
 export function MainFaceWorkspace() {
     const colorId = useId()
+    const partsLabelId = useId()
     const [trackSetParam, setTrackSet] = useWorkspaceParam("tracks", "no-luck")
     const trackSetId = isTrackSetId(trackSetParam) ? trackSetParam : "no-luck"
     const [widthParam, setWidth] = useWorkspaceParam("width", "auto")
@@ -626,6 +628,52 @@ export function MainFaceWorkspace() {
                     }
                     controls={
                         <>
+                            {/* The parts have their own tab, so each tab fits one phone screen. */}
+                            <ShellPanel tab="parts">
+                                <Panel
+                                    title="Parts"
+                                    hint="Each app keeps or takes off the face's parts; the controller follows them."
+                                >
+                                    <Segmented
+                                        label="Preset"
+                                        value={preset}
+                                        options={PARTS_OPTIONS}
+                                        onChange={setPreset}
+                                    />
+                                    {/* One pill per part, so every part fits one phone screen. */}
+                                    <div className="wk-field">
+                                        <span className="wk-field__label" id={partsLabelId}>
+                                            Shown
+                                        </span>
+                                        <div
+                                            className="wk-mf__parts"
+                                            role="group"
+                                            aria-labelledby={partsLabelId}
+                                        >
+                                            {PART_SWITCHES.map(
+                                                ({ part, label: partLabel, hint }) => (
+                                                    <button
+                                                        key={part}
+                                                        type="button"
+                                                        className="wk-mf__part"
+                                                        aria-pressed={parts[part]}
+                                                        title={hint}
+                                                        onClick={() => setPart(part, !parts[part])}
+                                                    >
+                                                        {partLabel}
+                                                    </button>
+                                                )
+                                            )}
+                                        </div>
+                                    </div>
+                                    <Segmented
+                                        label="Words"
+                                        value={words}
+                                        options={WORDS_OPTIONS}
+                                        onChange={setWords}
+                                    />
+                                </Panel>
+                            </ShellPanel>
                             <ShellPanel tab="controls">
                                 <Panel title="Stage">
                                     {/* A phone already shows the face at its own width. */}
@@ -665,32 +713,6 @@ export function MainFaceWorkspace() {
                                         hint="Appears when you tap a row"
                                         checked={controllerShown}
                                         onChange={setControllerShown}
-                                    />
-                                </Panel>
-                                <Panel
-                                    title="Parts"
-                                    hint="Each app keeps or takes off the face's parts. The Vault keeps them all; an SPP card drops the picture, menu and year and plays from the row. The controller follows the same parts."
-                                >
-                                    <Segmented
-                                        label="Preset"
-                                        value={preset}
-                                        options={PARTS_OPTIONS}
-                                        onChange={setPreset}
-                                    />
-                                    {PART_SWITCHES.map(({ part, label: partLabel, hint }) => (
-                                        <Switch
-                                            key={part}
-                                            label={partLabel}
-                                            hint={hint}
-                                            checked={parts[part]}
-                                            onChange={(on) => setPart(part, on)}
-                                        />
-                                    ))}
-                                    <Segmented
-                                        label="Words"
-                                        value={words}
-                                        options={WORDS_OPTIONS}
-                                        onChange={setWords}
                                     />
                                 </Panel>
                                 <Panel
