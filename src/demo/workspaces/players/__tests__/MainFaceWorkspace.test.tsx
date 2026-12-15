@@ -158,6 +158,11 @@ it("starts a custom mix from what was showing when one part is flipped", async (
     window.history.replaceState(null, "", "/?parts=card&list=set")
     const { container } = render(<MainFaceWorkspace />)
 
+    // The parts open in a sheet over the list, so the rows stay in view.
+    expect(screen.queryByRole("button", { name: "Picture" })).toBeNull()
+    await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Parts", expanded: false }))
+    })
     await act(async () => {
         fireEvent.click(screen.getByRole("button", { name: "Picture", pressed: false }))
     })
@@ -175,4 +180,46 @@ it("names each row with its own word in place of the Vault's", () => {
         (word) => word.textContent
     )
     expect(words.slice(0, 3)).toEqual(["Dry", "Processed", "Live Take"])
+})
+
+it("picks a preset from the bar over the list, and Custom opens the parts", async () => {
+    window.history.replaceState(null, "", "/?list=set")
+    const { container } = render(<MainFaceWorkspace />)
+    const presets = screen.getByRole("group", { name: "Parts preset" })
+    const card = Array.from(presets.querySelectorAll("button")).find(
+        (button) => button.textContent === "SPP card"
+    )!
+    await act(async () => {
+        fireEvent.click(card)
+    })
+    expect(card).toHaveAttribute("aria-pressed", "true")
+    expect(container.querySelector(".ap-vr__play")).not.toBeNull()
+
+    const custom = Array.from(presets.querySelectorAll("button")).find(
+        (button) => button.textContent === "Custom"
+    )!
+    await act(async () => {
+        fireEvent.click(custom)
+    })
+    // Custom starts from the card's parts and opens them to change.
+    expect(screen.getByRole("region", { name: "Parts shown" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Play", pressed: true })).toBeInTheDocument()
+
+    await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Done" }))
+    })
+    expect(screen.queryByRole("region", { name: "Parts shown" })).toBeNull()
+})
+
+it("shows Settings one section at a time", async () => {
+    render(<MainFaceWorkspace />)
+    expect(screen.getByRole("tab", { name: "Songs", selected: true })).toBeInTheDocument()
+    expect(screen.getByLabelText("Release year")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Add category" })).toBeNull()
+
+    await act(async () => {
+        fireEvent.click(screen.getByRole("tab", { name: "Words" }))
+    })
+    expect(screen.getByRole("button", { name: "Add category" })).toBeInTheDocument()
+    expect(screen.queryByLabelText("Release year")).toBeNull()
 })

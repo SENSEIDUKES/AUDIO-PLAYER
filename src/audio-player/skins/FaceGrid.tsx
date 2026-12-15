@@ -236,7 +236,10 @@ function FaceGridRow({
     const settle = useCallback(
         (side: Side | null) => {
             const row = rowRef.current
-            if (side && row) {
+            // A side with no options never opens: a swipe whose options went
+            // away mid-drag (the host turned swipe off) settles closed, so the
+            // row isn't left open with nothing showing.
+            if (side && row && restFor(side) !== 0) {
                 openRef.current = side
                 setOpen(side)
                 paint(restFor(side))
