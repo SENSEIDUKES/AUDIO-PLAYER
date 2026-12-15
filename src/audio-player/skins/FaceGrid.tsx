@@ -13,6 +13,8 @@ import { trackKey } from "../utils/trackKey"
 import { buildThemeVars } from "./themeVars"
 import { NextIcon, QueueIcon } from "./icons"
 import { VaultRowPlayer } from "./VaultRowPlayer"
+import { useFaceParts } from "./faceParts"
+import type { FaceParts } from "./faceParts"
 import "./face-grid.css"
 
 /** One option revealed by swiping a row of the grid sideways. */
@@ -58,6 +60,11 @@ export interface FaceGridProps extends AudioPlayerTheme {
     trailingActions?: readonly FaceGridAction[]
     /** The list's accessible name. Defaults to "Songs". */
     label?: string
+    /**
+     * Which parts show, over the nearest `FacePartsProvider`. With `swipe`
+     * off the rows don't slide aside at all; the rest go to the default face.
+     */
+    parts?: Partial<FaceParts>
     className?: string
     style?: CSSProperties
 }
@@ -572,10 +579,12 @@ export function FaceGrid({
     leadingActions,
     trailingActions = NO_ACTIONS,
     label = "Songs",
+    parts: ownParts,
     className,
     style,
     ...theme
 }: FaceGridProps) {
+    const parts = useFaceParts(ownParts)
     const session = useAudioSession()
     // The queue callbacks change identity as the session moves; the default
     // options read them through a ref so the rows don't rebuild with them.
@@ -601,7 +610,8 @@ export function FaceGrid({
         ],
         []
     )
-    const leading = leadingActions ?? defaultLeading
+    const leading = parts.swipe ? (leadingActions ?? defaultLeading) : NO_ACTIONS
+    const trailing = parts.swipe ? trailingActions : NO_ACTIONS
 
     const themeVars = useMemo(
         () => buildThemeVars(theme),
@@ -661,13 +671,13 @@ export function FaceGrid({
                         key={keys[index]}
                         track={track}
                         leading={leading}
-                        trailing={trailingActions}
+                        trailing={trailing}
                         hub={hub}
                     >
                         {renderFace ? (
                             renderFace(track, index)
                         ) : (
-                            <VaultRowPlayer track={track} {...theme} />
+                            <VaultRowPlayer track={track} parts={ownParts} {...theme} />
                         )}
                     </FaceGridRow>
                 ))}

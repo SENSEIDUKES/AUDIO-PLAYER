@@ -136,3 +136,43 @@ it("takes a deleted song out of what plays, the current one once it is no longer
     })
     expect(player().querySelector(".ap-uc__title-text")).toHaveTextContent("Forces")
 })
+
+/* The face is modular: the SPP card preset takes off the picture, the menu,
+   the year and the swipe options, and puts a play button on every row. */
+it("drops the picture, menu and year and adds play buttons with the SPP card parts", async () => {
+    window.history.replaceState(null, "", "/?parts=card&list=set")
+    const { container } = render(<MainFaceWorkspace />)
+
+    expect(container.querySelector(".ap-vr__art")).toBeNull()
+    expect(container.querySelector(".ap-vr__action")).toBeNull()
+    expect(container.querySelector(".ap-vr__year")).toBeNull()
+    expect(container.querySelectorAll(".ap-vr__play").length).toBeGreaterThan(1)
+
+    // A row's options don't open with swipe off.
+    const face = screen.getAllByRole("button", { name: /^Angel Numbers, paused/ })[0]
+    fireEvent.keyDown(face, { key: "ArrowRight" })
+    expect(container.querySelector(".ap-fg__action")).toBeNull()
+})
+
+it("starts a custom mix from what was showing when one part is flipped", async () => {
+    window.history.replaceState(null, "", "/?parts=card&list=set")
+    const { container } = render(<MainFaceWorkspace />)
+
+    await act(async () => {
+        fireEvent.click(screen.getByRole("switch", { name: /^Picture/ }))
+    })
+    expect(window.location.search).toContain("parts=custom")
+    expect(container.querySelector(".ap-vr__art")).not.toBeNull()
+    // Everything else stays as the card had it.
+    expect(container.querySelector(".ap-vr__action")).toBeNull()
+    expect(container.querySelector(".ap-vr__play")).not.toBeNull()
+})
+
+it("names each row with its own word in place of the Vault's", () => {
+    window.history.replaceState(null, "", "/?words=own&list=set")
+    const { container } = render(<MainFaceWorkspace />)
+    const words = Array.from(container.querySelectorAll(".ap-vr__kind")).map(
+        (word) => word.textContent
+    )
+    expect(words.slice(0, 3)).toEqual(["Dry", "Processed", "Live Take"])
+})

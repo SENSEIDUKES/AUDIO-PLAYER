@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react"
 import {
     AudioSessionProvider,
+    CARD_FACE_PARTS,
+    FacePartsProvider,
     FaceGrid,
+    VAULT_FACE_PARTS,
     SEIDeleteIcon,
     UniversalController,
     VaultRowPlayer,
@@ -13,6 +16,7 @@ import {
 import type {
     ArcCommandHost,
     FaceGridAction,
+    FaceParts,
     Track,
     VaultCategoryMeta,
     WorkspaceRoute,
@@ -41,7 +45,9 @@ import type { ShellTab } from "../../workshop/ui"
 import { SessionController, SessionReadout } from "../shared/session"
 import "./main-face.css"
 
-/* The main face space: where the compact face is designed. It starts from the
+/* The main face space: where the compact face is designed. Every part of the
+   face can be kept or taken off (the Parts panel): the Vault keeps them all,
+   an SPP card drops the picture, menu and year and plays from the row. It starts from the
    v4 Vault face (VaultRowPlayer), restored as the base, and looks like the row
    in the Vault app: the picture square, the flat row and the release year. The
    rows sit in the grid (FaceGrid), which scrolls like a music library's song
@@ -110,6 +116,56 @@ function PlusGlyph() {
     )
 }
 
+/** Which parts the face shows: the Vault's, an SPP card's, or a mix set here. */
+type PartsPreset = "vault" | "card" | "custom"
+
+const PARTS_OPTIONS: ReadonlyArray<{ value: PartsPreset; label: string }> = [
+    { value: "vault", label: "Vault" },
+    { value: "card", label: "SPP card" },
+    { value: "custom", label: "Custom" },
+]
+
+function isPartsPreset(value: string): value is PartsPreset {
+    return PARTS_OPTIONS.some((option) => option.value === value)
+}
+
+const PRESET_PARTS: Record<Exclude<PartsPreset, "custom">, Readonly<FaceParts>> = {
+    vault: VAULT_FACE_PARTS,
+    card: CARD_FACE_PARTS,
+}
+
+/** Each part's switch, in the order it sits on the row. */
+const PART_SWITCHES: ReadonlyArray<{ part: keyof FaceParts; label: string; hint?: string }> = [
+    { part: "art", label: "Picture", hint: "The song square" },
+    { part: "play", label: "Play button", hint: "Play and pause on the row itself" },
+    { part: "artist", label: "Artist" },
+    { part: "year", label: "Release year" },
+    { part: "time", label: "Time", hint: "On the playing row" },
+    { part: "levels", label: "Level bars", hint: "On the playing row" },
+    { part: "word", label: "Word", hint: "At the end of the row" },
+    { part: "menu", label: "Menu button" },
+    { part: "swipe", label: "Swipe options" },
+]
+
+/** Where the word at the end of each row comes from. */
+type Words = "vault" | "own"
+
+const WORDS_OPTIONS: ReadonlyArray<{ value: Words; label: string }> = [
+    { value: "vault", label: "Vault categories" },
+    { value: "own", label: "Own words" },
+]
+
+function isWords(value: string): value is Words {
+    return WORDS_OPTIONS.some((option) => option.value === value)
+}
+
+/** A card's own words, as an SPP card would name its clips. */
+const OWN_WORDS: ReadonlyArray<NonNullable<Track["badge"]>> = [
+    { text: "Dry", color: "#c084fc" },
+    { text: "Processed", color: "#d4d4d8" },
+    { text: "Live Take", color: "#e879f9" },
+]
+
 /** How many rows the grid holds: the set as it is, or enough of it to scroll. */
 type ListLength = "set" | "long"
 
@@ -142,7 +198,8 @@ function decorateTracks(
     rowArt: RowArt,
     categories: readonly string[],
     releaseYear: number | undefined,
-    length: ListLength
+    length: ListLength,
+    words: Words
 ): Track[] {
     const repeats = length === "long" ? LONG_REPEATS : 1
     return Array.from({ length: repeats }, (_, copy) =>
@@ -154,6 +211,7 @@ function decorateTracks(
                 artwork: rowArt === "cover" ? (track.artwork ?? NO_LUCK_COVER) : undefined,
                 releaseYear: track.releaseYear ?? releaseYear,
                 vaultCategory: categories.length ? categories[row % categories.length] : undefined,
+                badge: words === "own" ? OWN_WORDS[row % OWN_WORDS.length] : undefined,
             }
         })
     ).flat()
@@ -219,8 +277,10 @@ function CompactFaceStage({
     controllerShown,
     onShowController,
     append,
+    swipe,
 }: {
     tracks: readonly Track[]
+    swipe: boolean
     rowMenu: RowMenu
     studioScout: boolean
     controllerShown: boolean
@@ -444,7 +504,9 @@ function CompactFaceStage({
                 </div>
             ) : (
                 <p className="wk-mf__hint">
-                    Tap a row to start it. Swipe a row right or left for its options.
+                    {swipe
+                        ? "Tap a row to start it. Swipe a row right or left for its options."
+                        : "Tap a row to start it."}
                 </p>
             )}
             <SessionController route={route} onClose={() => setRoute(null)} />
@@ -464,6 +526,18 @@ export function MainFaceWorkspace() {
     const rowArt: RowArt = isRowArt(artParam) ? artParam : "mark"
     const [lengthParam, setLength] = useWorkspaceParam("list", "long")
     const listLength: ListLength = isListLength(lengthParam) ? lengthParam : "long"
+    const [presetParam, setPreset] = useWorkspaceParam("parts", "vault")
+    const preset: PartsPreset = isPartsPreset(presetParam) ? presetParam : "vault"
+    const [customParts, setCustomParts] = useState<FaceParts>(() => ({ ...VAULT_FACE_PARTS }))
+    const parts = preset === "custom" ? customParts : PRESET_PARTS[preset]
+    // Flipping one part starts a custom mix from whatever was showing.
+    const setPart = (part: keyof FaceParts, on: boolean) => {
+        setCustomParts({ ...parts, [part]: on })
+        setPreset("custom")
+        append(`part “${part}” ${on ? "on" : "off"}`)
+    }
+    const [wordsParam, setWords] = useWorkspaceParam("words", "vault")
+    const words: Words = isWords(wordsParam) ? wordsParam : "vault"
     const [yearText, setYearText] = useState("2026")
     const releaseYear = parseYear(yearText)
     const [studioScout, setStudioScout] = useState(false)
@@ -490,13 +564,14 @@ export function MainFaceWorkspace() {
                 rowArt,
                 categories,
                 releaseYear,
-                listLength
+                listLength,
+                words
             ),
-        [trackSetId, rowArt, categories, releaseYear, listLength]
+        [trackSetId, rowArt, categories, releaseYear, listLength, words]
     )
     // A new picture, year, length or category list starts a fresh session (as
     // a new track set does), so the songs it plays match the rows.
-    const sessionKey = `${trackSetId}:${rowArt}:${listLength}:${releaseYear ?? ""}:${categories.join("|")}`
+    const sessionKey = `${trackSetId}:${rowArt}:${listLength}:${words}:${releaseYear ?? ""}:${categories.join("|")}`
 
     const register = () => {
         const name = label.trim()
@@ -516,14 +591,17 @@ export function MainFaceWorkspace() {
                         <>
                             <ShellPanel tab="face" fill>
                                 <WidthFrame width={parseStageWidth(widthParam)}>
-                                    <CompactFaceStage
-                                        tracks={tracks}
-                                        rowMenu={rowMenu}
-                                        studioScout={studioScout}
-                                        controllerShown={controllerShown}
-                                        onShowController={showController}
-                                        append={append}
-                                    />
+                                    <FacePartsProvider parts={parts}>
+                                        <CompactFaceStage
+                                            tracks={tracks}
+                                            swipe={parts.swipe}
+                                            rowMenu={rowMenu}
+                                            studioScout={studioScout}
+                                            controllerShown={controllerShown}
+                                            onShowController={showController}
+                                            append={append}
+                                        />
+                                    </FacePartsProvider>
                                 </WidthFrame>
                             </ShellPanel>
                             <ShellPanel tab="state">
@@ -587,6 +665,32 @@ export function MainFaceWorkspace() {
                                         hint="Appears when you tap a row"
                                         checked={controllerShown}
                                         onChange={setControllerShown}
+                                    />
+                                </Panel>
+                                <Panel
+                                    title="Parts"
+                                    hint="Each app keeps or takes off the face's parts. The Vault keeps them all; an SPP card drops the picture, menu and year and plays from the row. The controller follows the same parts."
+                                >
+                                    <Segmented
+                                        label="Preset"
+                                        value={preset}
+                                        options={PARTS_OPTIONS}
+                                        onChange={setPreset}
+                                    />
+                                    {PART_SWITCHES.map(({ part, label: partLabel, hint }) => (
+                                        <Switch
+                                            key={part}
+                                            label={partLabel}
+                                            hint={hint}
+                                            checked={parts[part]}
+                                            onChange={(on) => setPart(part, on)}
+                                        />
+                                    ))}
+                                    <Segmented
+                                        label="Words"
+                                        value={words}
+                                        options={WORDS_OPTIONS}
+                                        onChange={setWords}
                                     />
                                 </Panel>
                                 <Panel
@@ -664,6 +768,11 @@ export function MainFaceWorkspace() {
                                     is something to scroll; a blank release year hides that line. A
                                     tap on a row starts the song, and the universal controller does
                                     the rest. Registered categories last until this tab reloads.
+                                    Parts: every part of the row and the controller can be kept or
+                                    taken off; the SPP card preset drops the picture, menu, year and
+                                    swipe options and puts a play button on each row, which plays
+                                    and pauses that song alongside the controller. Own words give
+                                    each song its own word and color in place of the Vault's.
                                 </Note>
                             </ShellPanel>
                         </>

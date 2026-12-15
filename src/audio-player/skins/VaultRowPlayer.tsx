@@ -12,11 +12,14 @@ import type { ArcAction, ArcCommandHost } from "../surfaces/ArcActionButton"
 import type { PlayerMenuProfile } from "../menu/menuProfile"
 import type { ArcMenuEntitlements } from "../menu/canonicalActions"
 import type { WorkspaceRoute } from "../components/workspace/workspaceRoutes"
-import { getVaultCategoryMeta } from "./vaultCategories"
+import { resolveTrackWord } from "./vaultCategories"
 import { buildThemeVars } from "./themeVars"
 import { SEISaveIcon } from "./seihouse-icons"
 import { SongSquare } from "./SongSquare"
 import { useSongMenu } from "./useSongMenu"
+import { useFaceParts } from "./faceParts"
+import type { FaceParts } from "./faceParts"
+import { PauseIcon, PlayIcon, SpinnerIcon } from "./icons"
 import "./vault-row.css"
 
 export interface VaultRowPlayerProps extends AudioPlayerTheme {
@@ -87,6 +90,13 @@ export interface VaultRowPlayerProps extends AudioPlayerTheme {
      * as where the song was routed or its tags.
      */
     notes?: readonly string[]
+    /**
+     * Which parts of the row show: the picture square, the play button, the
+     * artist, the year, the notes, the time, the level bars, the word and the
+     * menu. Changes over the nearest `FacePartsProvider`, or over the Vault's
+     * parts (everything but the play button) when there is none.
+     */
+    parts?: Partial<FaceParts>
     className?: string
     style?: CSSProperties
 }
@@ -102,7 +112,7 @@ const NO_NOTES: readonly string[] = Object.freeze([])
 
 /**
  * The compact face: a slim list row, restored from the v4 Vault face as the base
- * for the new compact face. It has **no playback controls**. Tapping the row
+ * for the new compact face. By default it has **no playback controls**. Tapping the row
  * starts this track in the one shared session (or leaves it alone if it is
  * already the current track) and calls `onSelect`, so the host can show the
  * universal controller, which owns play, pause, skip and seek for every face.
@@ -131,6 +141,14 @@ const NO_NOTES: readonly string[] = Object.freeze([])
  * library. Pass `onToggleSelect` for the select box
  * in front of the square. `FaceGrid` lays these rows out as a scrolling list
  * with swipe options.
+ *
+ * Every part is the host's to keep or take off (`parts`, or a
+ * `FacePartsProvider` around the list): the square, the artist, the year and
+ * notes, the time, the level bars, the word and the menu. The Vault keeps them
+ * all. A card with a few clips (`CARD_FACE_PARTS`) drops the square, menu and
+ * year, and turns on the `play` part: a round play and pause button at the
+ * start of the row, which works alongside the universal controller. The word
+ * is the song's own `badge` ("Dry", "Processed"), or its Vault category.
  */
 export const VaultRowPlayer = memo(function VaultRowPlayer({
     track,
@@ -147,6 +165,7 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
     selected = false,
     artworkMark,
     notes = NO_NOTES,
+    parts: ownParts,
     className,
     style,
     ...theme
@@ -154,7 +173,12 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
     const s = useAudioSession()
     const isActive = s.currentTrack ? sameTrack(s.currentTrack, track) : false
     const isPlayingThis = isActive && s.isPlaying
-    const category = track.vaultCategory ? getVaultCategoryMeta(track.vaultCategory) : undefined
+    const parts = useFaceParts(ownParts)
+    // The song's word: its own badge, or its Vault category. Its color tints
+    // the row even when the word itself is switched off.
+    const word = resolveTrackWord(track)
+    const accent = word?.color
+    const showWord = parts.word && !!word
 
     const versionedTitle = formatVersionedTitle(track.title, track.versionLabel)
     const secondaryLine = formatSecondaryLine(track)
@@ -182,6 +206,13 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
         if (!isActive) s.playNow(track)
         onSelect?.(track)
     }
+    // The play button part, for hosts that want playback on the row itself
+    // (a card with a few clips): it starts this song, or plays and pauses it
+    // once it is the current one.
+    const handlePlay = () => {
+        if (isActive) s.toggle()
+        else s.playNow(track)
+    }
 
     const themeVars = useMemo(
         () => buildThemeVars(theme),
@@ -201,16 +232,19 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
 
     const rowClass = [
         "ap-vr",
+        !parts.art && !onToggleSelect && !parts.play && "ap-vr--bare",
         isActive && "ap-vr--active",
         onToggleSelect && selected && "ap-vr--selected",
         className,
     ]
         .filter(Boolean)
         .join(" ")
-    const year = Number.isFinite(track.releaseYear) ? track.releaseYear : undefined
-    const hasDetails = year !== undefined || notes.length > 0
+    const year = parts.year && Number.isFinite(track.releaseYear) ? track.releaseYear : undefined
+    const shownNotes = parts.notes ? notes : NO_NOTES
+    const hasDetails = year !== undefined || shownNotes.length > 0
+    const showArtist = parts.artist && !!secondaryLine
     const describedBy =
-        [secondaryLine ? artistId : "", hasDetails ? detailsId : "", category ? kindId : ""]
+        [showArtist ? artistId : "", hasDetails ? detailsId : "", showWord ? kindId : ""]
             .filter(Boolean)
             .join(" ") || undefined
 
@@ -219,7 +253,7 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
             className={rowClass}
             style={{
                 ...themeVars,
-                ...(category ? ({ "--ap-vault-accent": category.color } as CSSProperties) : {}),
+                ...(accent ? ({ "--ap-vault-accent": accent } as CSSProperties) : {}),
                 ...style,
             }}
             data-vault-category={track.vaultCategory}
@@ -238,7 +272,25 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
                     </span>
                 </button>
             )}
-            <SongSquare src={track.artwork} mark={artworkMark} className="ap-vr__art" />
+            {parts.art && (
+                <SongSquare src={track.artwork} mark={artworkMark} className="ap-vr__art" />
+            )}
+            {parts.play && (
+                <button
+                    type="button"
+                    className="ap-vr__play ap-tap"
+                    onClick={handlePlay}
+                    aria-label={isPlayingThis ? `Pause ${spokenTitle}` : `Play ${spokenTitle}`}
+                >
+                    {isPlayingThis && s.isBuffering ? (
+                        <SpinnerIcon />
+                    ) : isPlayingThis ? (
+                        <PauseIcon />
+                    ) : (
+                        <PlayIcon />
+                    )}
+                </button>
+            )}
             <div className="ap-vr__body">
                 <button
                     type="button"
@@ -247,7 +299,11 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
                     aria-label={
                         isActive
                             ? `${spokenTitle}, ${isPlayingThis ? "playing" : "paused"}`
-                            : `Play ${spokenTitle}`
+                            : // With the play button beside it, that button is the one
+                              // that says Play; the row is the song itself.
+                              parts.play
+                              ? spokenTitle
+                              : `Play ${spokenTitle}`
                     }
                     aria-describedby={describedBy}
                 >
@@ -257,7 +313,7 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
                             <span className="ap-vr__title-text">{versionedTitle}</span>
                             {track.explicit && <ExplicitBadge />}
                         </span>
-                        {secondaryLine && (
+                        {showArtist && (
                             <span className="ap-vr__artist" title={secondaryLine}>
                                 <span id={artistId} className="ap-vr__artist-text">
                                     {secondaryLine}
@@ -269,7 +325,7 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
                                 {year !== undefined && (
                                     <span className="ap-vr__detail ap-vr__year">{year}</span>
                                 )}
-                                {notes.map((note, i) => (
+                                {shownNotes.map((note, i) => (
                                     // A note can repeat, so its place in the list keys it.
                                     // The space between them is for a screen reader, which
                                     // would otherwise run the year and the notes together.
@@ -281,25 +337,25 @@ export const VaultRowPlayer = memo(function VaultRowPlayer({
                             </span>
                         )}
                     </span>
-                    {isActive && (
+                    {isActive && parts.time && (
                         <span className="ap-vr__time" aria-hidden="true">
                             <AudioTimeText value="currentTime" fallback={s.currentTime} />
                         </span>
                     )}
-                    {isPlayingThis && (
+                    {isPlayingThis && parts.levels && (
                         <span className="ap-eq ap-vr__eq" aria-hidden="true">
                             <i />
                             <i />
                             <i />
                         </span>
                     )}
-                    {category && (
-                        <span id={kindId} className="ap-vr__kind" title={category.label}>
-                            {category.label}
+                    {showWord && (
+                        <span id={kindId} className="ap-vr__kind" title={word.label}>
+                            {word.label}
                         </span>
                     )}
                 </button>
-                {SHOW_VAULT_ACTION && (
+                {SHOW_VAULT_ACTION && parts.menu && (
                     <ArcActionButton
                         actions={menu.actions}
                         commands={menu.commands}
