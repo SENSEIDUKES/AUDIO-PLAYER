@@ -20,6 +20,14 @@ import type { LoudnessMeasurement } from "./narrative/loudness"
 export type VaultCategory =
     "demo" | "beat" | "mix" | "master" | "memo" | "arcNote" | "toFinish" | "archived"
 
+/** A song's own word and color, shown at the end of its row. */
+export interface TrackBadge {
+    /** The word, e.g. "Dry". */
+    text: string
+    /** A CSS color for the word and the song's accent. Defaults to the theme accent. */
+    color?: string
+}
+
 /** A concrete audio URL plus an optional MIME type hint. */
 export interface TrackSource {
     url: string
@@ -127,6 +135,11 @@ export interface Track {
      *  Accepts the built-in `VaultCategory` values (with autocomplete) or any
      *  custom string registered via `registerVaultCategory`. */
     vaultCategory?: VaultCategory | (string & {})
+    /** The song's own word at the end of its row (e.g. "Dry", "Processed",
+     *  "Live Take") and, optionally, its color. Wins over `vaultCategory`, so
+     *  a host is not limited to the Vault's words. The color also tints the
+     *  playing row and the universal controller. Display only. */
+    badge?: TrackBadge
     /** Artwork URL for the lock screen / OS media UI. When set, this is
      *  preferred over the player's background image for Media Session artwork. */
     artwork?: string

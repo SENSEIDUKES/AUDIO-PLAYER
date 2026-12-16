@@ -1,4 +1,4 @@
-import type { VaultCategory } from "../types"
+import type { Track, VaultCategory } from "../types"
 
 /** Visual identity for a Vault category: a short status label and an accent color. */
 export interface VaultCategoryMeta {
@@ -77,4 +77,34 @@ export function getVaultCategoryMeta(category: string | undefined): VaultCategor
     return Object.prototype.hasOwnProperty.call(VAULT_CATEGORY_META, category)
         ? VAULT_CATEGORY_META[category as VaultCategory]
         : null
+}
+
+/** The word a song shows at the end of its row, and the color it carries. */
+export interface TrackWord {
+    /** The word itself. */
+    label: string
+    /** Its color, or `undefined` to use the theme accent. */
+    color?: string
+}
+
+/**
+ * The word for a song: its own `badge` first, so any host can name its songs
+ * in its own words ("Dry", "Processed"), and otherwise its `vaultCategory`
+ * through the Vault's words and any registered ones. `null` when it has
+ * neither (or a blank badge and an unknown category).
+ */
+export function resolveTrackWord(
+    track: Pick<Track, "badge" | "vaultCategory"> | null | undefined
+): TrackWord | null {
+    if (!track) return null
+    // Tracks come from host data (JSON), so the badge is checked as it arrives,
+    // not as its type promises: a missing or non-string word falls back to the
+    // Vault category instead of breaking the row.
+    const badge = track.badge
+    const text = typeof badge?.text === "string" ? badge.text.trim() : ""
+    if (text) {
+        const color = typeof badge?.color === "string" && badge.color ? badge.color : undefined
+        return { label: text, color }
+    }
+    return getVaultCategoryMeta(track.vaultCategory)
 }

@@ -242,6 +242,17 @@ export { VaultRowPlayer } from "./skins/VaultRowPlayer"
 export { UniversalController } from "./skins/UniversalController"
 // The grid for the faces: a scrolling list of rows that slide aside for options.
 export { FaceGrid } from "./skins/FaceGrid"
+// The face's parts: every part of the row, the controller and the grid can be
+// switched on or off by the host, once for a whole page or per component.
+export {
+    FACE_PART_NAMES,
+    VAULT_FACE_PARTS,
+    CARD_FACE_PARTS,
+    resolveFaceParts,
+    FacePartsProvider,
+    useFaceParts,
+} from "./skins/faceParts"
+export type { FaceParts, FacePartsProviderProps } from "./skins/faceParts"
 // Narrative family: the headless layer orchestrator behind NarrativeFace,
 // exposed so reader apps can drive narration/ambience/FX without the UI.
 export { useNarrativeAudio } from "./narrative/useNarrativeAudio"
@@ -349,8 +360,9 @@ export {
     registerVaultCategory,
     clearCustomCategories,
     getAllVaultCategories,
+    resolveTrackWord,
 } from "./skins/vaultCategories"
-export type { VaultCategoryMeta } from "./skins/vaultCategories"
+export type { VaultCategoryMeta, TrackWord } from "./skins/vaultCategories"
 
 // Phase 1 surface infrastructure: render zones (SEICanvas, ScrubberCanvas), the
 // per-face capability model, shared surface buttons, and hero collapse.
@@ -580,6 +592,7 @@ export type {
     TrackSourceResolver,
     FallbackSourceEvent,
     VaultCategory,
+    TrackBadge,
     TrackTrims,
     TrackAnalysis,
     AudioPlayerProps,

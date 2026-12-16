@@ -348,3 +348,74 @@
         inset: -6px;
     }
 }
+
+/* ------------------------------ Parts ------------------------------ */
+/* The play button part: a round button in the song's color at the start of
+   the row, for hosts that play clips from the row itself (a card with a few
+   clips). The Vault leaves it off; the universal controller plays there. */
+.ap-vr__play {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background-color: var(--ap-vault-accent, var(--ap-accent));
+    color: var(--ap-play-icon);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 0.15s ease;
+}
+.ap-vr__play svg {
+    width: 16px;
+    height: 16px;
+}
+@media (hover: hover) {
+    .ap-vr__play:hover {
+        background-color: color-mix(in srgb, var(--ap-vault-accent, var(--ap-accent)) 85%, #fff);
+    }
+}
+.ap-vr__play:focus-visible {
+    outline: 2px solid var(--ap-vault-accent, var(--ap-accent));
+    outline-offset: 2px;
+}
+/* With the square beside it, the button sits a little apart from the picture. */
+.ap-vr__art + .ap-vr__play {
+    margin-inline-start: 2px;
+}
+@container ap-vr (min-width: 600px) {
+    .ap-vr__play {
+        width: 40px;
+        height: 40px;
+    }
+}
+@container ap-vr (max-width: 280px) {
+    .ap-vr__play {
+        width: 32px;
+        height: 32px;
+    }
+}
+/* Nothing in front of the text: the row keeps a little room at its edge so
+   the title doesn't touch it. */
+.ap-vr--bare {
+    padding-inline-start: 6px;
+}
+@media (pointer: coarse) {
+    .ap-vr__play {
+        position: relative;
+    }
+    .ap-vr__play::after {
+        content: "";
+        position: absolute;
+        inset: -4px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .ap-vr__play {
+        transition: none;
+    }
+}

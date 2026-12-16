@@ -11,7 +11,9 @@ import { ArcActionButton } from "../surfaces/ArcActionButton"
 import type { WorkspaceRoute } from "../components/workspace/workspaceRoutes"
 import { NextIcon, PauseIcon, PlayIcon, PrevIcon, SpinnerIcon } from "./icons"
 import { SongSquare } from "./SongSquare"
-import { getVaultCategoryMeta } from "./vaultCategories"
+import { resolveTrackWord } from "./vaultCategories"
+import { useFaceParts } from "./faceParts"
+import type { FaceParts } from "./faceParts"
 import { buildThemeVars } from "./themeVars"
 import { useSongMenu } from "./useSongMenu"
 import type { SongMenuOptions } from "./useSongMenu"
@@ -34,6 +36,12 @@ export interface UniversalControllerProps extends AudioPlayerTheme, SongMenuOpti
      * rather than rendered dead.
      */
     onOpenWorkspace?: (route: WorkspaceRoute) => void
+    /**
+     * Which parts of the song line show: the square (`art`), the artist, the
+     * year and the menu. Changes over the nearest `FacePartsProvider`, so the
+     * controller matches the rows by default.
+     */
+    parts?: Partial<FaceParts>
     className?: string
     style?: CSSProperties
 }
@@ -50,7 +58,9 @@ export interface UniversalControllerProps extends AudioPlayerTheme, SongMenuOpti
  * action button at the end, opening the same menu for that song (`actions`,
  * `menuProfile`, `commands` and the rest work as they do on the face). Under
  * it the playback controls sit centered, then the position line. The song's
- * category color carries into the play button and the position line. It
+ * color (its `badge`, or its Vault category) carries into the play button and
+ * the position line. The square, artist, year and menu follow the same `parts`
+ * as the rows (a `FacePartsProvider` around both, or its own `parts`). It
  * renders nothing until the session has a song. The host decides where it
  * sits; it rises into place when it first appears.
  */
@@ -64,10 +74,12 @@ export const UniversalController = memo(function UniversalController({
     entitlements,
     commands,
     onOpenWorkspace,
+    parts: ownParts,
     className,
     style,
     ...theme
 }: UniversalControllerProps) {
+    const parts = useFaceParts(ownParts)
     const s = useAudioSession()
     const { currentTime, duration, buffered } = useAudioTime()
     const { seek, setSeeking } = s
@@ -101,10 +113,10 @@ export const UniversalController = memo(function UniversalController({
     })
     if (!track) return null
 
-    const category = getVaultCategoryMeta(track.vaultCategory)
+    const accent = resolveTrackWord(track)?.color
     const title = formatVersionedTitle(track.title, track.versionLabel)
     const secondaryLine = formatSecondaryLine(track)
-    const year = Number.isFinite(track.releaseYear) ? track.releaseYear : undefined
+    const year = parts.year && Number.isFinite(track.releaseYear) ? track.releaseYear : undefined
     const shownDuration = duration > 0 ? duration : 0
     const shownTime = Math.min(currentTime, shownDuration)
 
@@ -113,14 +125,16 @@ export const UniversalController = memo(function UniversalController({
             className={`ap-uc${s.isPlaying ? " ap-uc--playing" : ""}${className ? ` ${className}` : ""}`}
             style={{
                 ...themeVars,
-                ...(category ? ({ "--ap-vault-accent": category.color } as CSSProperties) : {}),
+                ...(accent ? ({ "--ap-vault-accent": accent } as CSSProperties) : {}),
                 ...style,
             }}
             aria-label={label}
             data-vault-category={track.vaultCategory}
         >
             <div className="ap-uc__head">
-                <SongSquare src={track.artwork} mark={artworkMark} className="ap-uc__art" />
+                {parts.art && (
+                    <SongSquare src={track.artwork} mark={artworkMark} className="ap-uc__art" />
+                )}
                 <div className="ap-uc__meta">
                     <span className="ap-uc__title" title={title}>
                         <span className="ap-uc__title-text">{title}</span>
@@ -132,6 +146,7 @@ export const UniversalController = memo(function UniversalController({
                             {s.errorMessage ? `: ${s.errorMessage}` : ""}
                         </span>
                     ) : (
+                        parts.artist &&
                         secondaryLine && (
                             <span className="ap-uc__line" title={secondaryLine}>
                                 {secondaryLine}
@@ -140,7 +155,7 @@ export const UniversalController = memo(function UniversalController({
                     )}
                     {year !== undefined && <span className="ap-uc__year">{year}</span>}
                 </div>
-                {SHOW_ACTION && (
+                {SHOW_ACTION && parts.menu && (
                     <ArcActionButton
                         actions={menu.actions}
                         commands={menu.commands}

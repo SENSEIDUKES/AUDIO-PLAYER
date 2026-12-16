@@ -100,6 +100,40 @@ describe("FaceGrid", () => {
         )
     }
 
+    it("leaves a row closed and usable when swipe is turned off in the middle of a swipe", async () => {
+        const { rerender } = renderGrid()
+        drag("Forces", 30, 0, { release: false })
+        rerender(
+            <AudioSessionProvider initialQueue={[FIRST]}>
+                <FaceGrid tracks={TRACKS} parts={{ swipe: false }} />
+                <QueueProbe />
+            </AudioSessionProvider>
+        )
+        const face = faceOf("Forces")
+        fireEvent.pointerUp(face, {
+            pointerId: 1,
+            pointerType: "touch",
+            clientX: 230,
+            clientY: 100,
+            timeStamp: performance.now() + 1000,
+        })
+        const row = rowOf("Forces")
+        expect(looksMoved(row)).toBe(false)
+        expect(row.querySelector(".ap-fg__action")).toBeNull()
+
+        // The next tap (a moment later, as a finger would) picks the song,
+        // rather than closing an invisible open row.
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 0))
+        })
+        await act(async () => {
+            fireEvent.click(face)
+        })
+        expect(
+            screen.getByRole("button", { name: /^Forces, (playing|paused)$/ })
+        ).toBeInTheDocument()
+    })
+
     it("lists one compact face per song under the list's name", () => {
         renderGrid({ label: "Vault songs" })
         const list = screen.getByRole("list", { name: "Vault songs" })

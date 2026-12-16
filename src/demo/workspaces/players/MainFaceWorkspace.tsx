@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react"
 import {
     AudioSessionProvider,
+    CARD_FACE_PARTS,
+    FacePartsProvider,
     FaceGrid,
+    VAULT_FACE_PARTS,
     SEIDeleteIcon,
     UniversalController,
     VaultRowPlayer,
@@ -13,6 +16,7 @@ import {
 import type {
     ArcCommandHost,
     FaceGridAction,
+    FaceParts,
     Track,
     VaultCategoryMeta,
     WorkspaceRoute,
@@ -41,7 +45,9 @@ import type { ShellTab } from "../../workshop/ui"
 import { SessionController, SessionReadout } from "../shared/session"
 import "./main-face.css"
 
-/* The main face space: where the compact face is designed. It starts from the
+/* The main face space: where the compact face is designed. Every part of the
+   face can be kept or taken off (the Parts panel): the Vault keeps them all,
+   an SPP card drops the picture, menu and year and plays from the row. It starts from the
    v4 Vault face (VaultRowPlayer), restored as the base, and looks like the row
    in the Vault app: the picture square, the flat row and the release year. The
    rows sit in the grid (FaceGrid), which scrolls like a music library's song
@@ -84,6 +90,18 @@ function Glyph({ children }: { children: ReactNode }) {
     )
 }
 
+/** The Parts button: sliders, for tuning what the face shows. */
+function SlidersGlyph() {
+    return (
+        <Glyph>
+            <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" />
+            <circle cx="16" cy="6" r="2" />
+            <circle cx="10" cy="12" r="2" />
+            <circle cx="18" cy="18" r="2" />
+        </Glyph>
+    )
+}
+
 /** The shelf: turns tagging on and off. */
 function ShelfGlyph() {
     return (
@@ -109,6 +127,65 @@ function PlusGlyph() {
         </Glyph>
     )
 }
+
+/** Which parts the face shows: the Vault's, an SPP card's, or a mix set here. */
+type PartsPreset = "vault" | "card" | "custom"
+
+const PARTS_OPTIONS: ReadonlyArray<{ value: PartsPreset; label: string }> = [
+    { value: "vault", label: "Vault" },
+    { value: "card", label: "SPP card" },
+    { value: "custom", label: "Custom" },
+]
+
+function isPartsPreset(value: string): value is PartsPreset {
+    return PARTS_OPTIONS.some((option) => option.value === value)
+}
+
+const PRESET_PARTS: Record<Exclude<PartsPreset, "custom">, Readonly<FaceParts>> = {
+    vault: VAULT_FACE_PARTS,
+    card: CARD_FACE_PARTS,
+}
+
+/** Each part's switch, in the order it sits on the row. */
+const PART_SWITCHES: ReadonlyArray<{ part: keyof FaceParts; label: string; hint?: string }> = [
+    { part: "art", label: "Picture", hint: "The song square" },
+    { part: "play", label: "Play", hint: "Play and pause on the row itself" },
+    { part: "artist", label: "Artist" },
+    { part: "year", label: "Year", hint: "The release year" },
+    { part: "time", label: "Time", hint: "On the playing row" },
+    { part: "levels", label: "Levels", hint: "The level bars on the playing row" },
+    { part: "word", label: "Word", hint: "At the end of the row" },
+    { part: "menu", label: "Menu", hint: "The menu button" },
+    { part: "swipe", label: "Swipe", hint: "The swipe options" },
+]
+
+/** The Settings tab's sections: one at a time, so each fits a phone screen. */
+type SettingsSection = "songs" | "menu" | "words"
+
+const SETTINGS_SECTIONS: ReadonlyArray<{ id: SettingsSection; label: string }> = [
+    { id: "songs", label: "Songs" },
+    { id: "menu", label: "Menu" },
+    { id: "words", label: "Words" },
+]
+
+/** Where the word at the end of each row comes from. */
+type Words = "vault" | "own"
+
+const WORDS_OPTIONS: ReadonlyArray<{ value: Words; label: string }> = [
+    { value: "vault", label: "Vault categories" },
+    { value: "own", label: "Own words" },
+]
+
+function isWords(value: string): value is Words {
+    return WORDS_OPTIONS.some((option) => option.value === value)
+}
+
+/** A card's own words, as an SPP card would name its clips. */
+const OWN_WORDS: ReadonlyArray<NonNullable<Track["badge"]>> = [
+    { text: "Dry", color: "#c084fc" },
+    { text: "Processed", color: "#d4d4d8" },
+    { text: "Live Take", color: "#e879f9" },
+]
 
 /** How many rows the grid holds: the set as it is, or enough of it to scroll. */
 type ListLength = "set" | "long"
@@ -142,7 +219,8 @@ function decorateTracks(
     rowArt: RowArt,
     categories: readonly string[],
     releaseYear: number | undefined,
-    length: ListLength
+    length: ListLength,
+    words: Words
 ): Track[] {
     const repeats = length === "long" ? LONG_REPEATS : 1
     return Array.from({ length: repeats }, (_, copy) =>
@@ -154,6 +232,7 @@ function decorateTracks(
                 artwork: rowArt === "cover" ? (track.artwork ?? NO_LUCK_COVER) : undefined,
                 releaseYear: track.releaseYear ?? releaseYear,
                 vaultCategory: categories.length ? categories[row % categories.length] : undefined,
+                badge: words === "own" ? OWN_WORDS[row % OWN_WORDS.length] : undefined,
             }
         })
     ).flat()
@@ -161,8 +240,8 @@ function decorateTracks(
 
 const SHELL_TABS: readonly ShellTab[] = [
     { id: "face", label: "Face" },
-    { id: "controls", label: "Controls" },
-    { id: "state", label: "State" },
+    { id: "settings", label: "Settings" },
+    { id: "state", label: "Log" },
 ]
 
 /** A stable id for a category registered on this page. */
@@ -219,8 +298,16 @@ function CompactFaceStage({
     controllerShown,
     onShowController,
     append,
+    swipe,
+    hud,
+    sheet,
 }: {
     tracks: readonly Track[]
+    swipe: boolean
+    /** The bar over the top of the list: the parts preset and the Parts button. */
+    hud?: ReactNode
+    /** The parts sheet, over the bottom of the list while it is open. */
+    sheet?: ReactNode
     rowMenu: RowMenu
     studioScout: boolean
     controllerShown: boolean
@@ -424,6 +511,7 @@ function CompactFaceStage({
     )
     return (
         <div className={`wk-mf${controllerShown ? " wk-mf--controller" : ""}`}>
+            {hud}
             <FaceGrid
                 className="wk-mf__grid"
                 label="Compact face rows"
@@ -444,9 +532,12 @@ function CompactFaceStage({
                 </div>
             ) : (
                 <p className="wk-mf__hint">
-                    Tap a row to start it. Swipe a row right or left for its options.
+                    {swipe
+                        ? "Tap a row to start it. Swipe a row right or left for its options."
+                        : "Tap a row to start it."}
                 </p>
             )}
+            {sheet}
             <SessionController route={route} onClose={() => setRoute(null)} />
         </div>
     )
@@ -454,6 +545,10 @@ function CompactFaceStage({
 
 export function MainFaceWorkspace() {
     const colorId = useId()
+    const sheetId = useId()
+    const sectionsId = useId()
+    const [partsOpen, setPartsOpen] = useState(false)
+    const [section, setSection] = useState<SettingsSection>("songs")
     const [trackSetParam, setTrackSet] = useWorkspaceParam("tracks", "no-luck")
     const trackSetId = isTrackSetId(trackSetParam) ? trackSetParam : "no-luck"
     const [widthParam, setWidth] = useWorkspaceParam("width", "auto")
@@ -464,6 +559,26 @@ export function MainFaceWorkspace() {
     const rowArt: RowArt = isRowArt(artParam) ? artParam : "mark"
     const [lengthParam, setLength] = useWorkspaceParam("list", "long")
     const listLength: ListLength = isListLength(lengthParam) ? lengthParam : "long"
+    const [presetParam, setPreset] = useWorkspaceParam("parts", "vault")
+    const preset: PartsPreset = isPartsPreset(presetParam) ? presetParam : "vault"
+    const [customParts, setCustomParts] = useState<FaceParts>(() => ({ ...VAULT_FACE_PARTS }))
+    const parts = preset === "custom" ? customParts : PRESET_PARTS[preset]
+    // Flipping one part starts a custom mix from whatever was showing.
+    const setPart = (part: keyof FaceParts, on: boolean) => {
+        setCustomParts({ ...parts, [part]: on })
+        setPreset("custom")
+        append(`part “${part}” ${on ? "on" : "off"}`)
+    }
+    // Picking Custom starts from what is showing and opens the parts to change.
+    const choosePreset = (next: PartsPreset) => {
+        if (next === "custom") {
+            setCustomParts({ ...parts })
+            setPartsOpen(true)
+        }
+        setPreset(next)
+    }
+    const [wordsParam, setWords] = useWorkspaceParam("words", "vault")
+    const words: Words = isWords(wordsParam) ? wordsParam : "vault"
     const [yearText, setYearText] = useState("2026")
     const releaseYear = parseYear(yearText)
     const [studioScout, setStudioScout] = useState(false)
@@ -490,13 +605,14 @@ export function MainFaceWorkspace() {
                 rowArt,
                 categories,
                 releaseYear,
-                listLength
+                listLength,
+                words
             ),
-        [trackSetId, rowArt, categories, releaseYear, listLength]
+        [trackSetId, rowArt, categories, releaseYear, listLength, words]
     )
     // A new picture, year, length or category list starts a fresh session (as
     // a new track set does), so the songs it plays match the rows.
-    const sessionKey = `${trackSetId}:${rowArt}:${listLength}:${releaseYear ?? ""}:${categories.join("|")}`
+    const sessionKey = `${trackSetId}:${rowArt}:${listLength}:${words}:${releaseYear ?? ""}:${categories.join("|")}`
 
     const register = () => {
         const name = label.trim()
@@ -516,14 +632,114 @@ export function MainFaceWorkspace() {
                         <>
                             <ShellPanel tab="face" fill>
                                 <WidthFrame width={parseStageWidth(widthParam)}>
-                                    <CompactFaceStage
-                                        tracks={tracks}
-                                        rowMenu={rowMenu}
-                                        studioScout={studioScout}
-                                        controllerShown={controllerShown}
-                                        onShowController={showController}
-                                        append={append}
-                                    />
+                                    <FacePartsProvider parts={parts}>
+                                        <CompactFaceStage
+                                            tracks={tracks}
+                                            swipe={parts.swipe}
+                                            rowMenu={rowMenu}
+                                            studioScout={studioScout}
+                                            controllerShown={controllerShown}
+                                            onShowController={showController}
+                                            append={append}
+                                            hud={
+                                                <div className="wk-mf-hud">
+                                                    <div
+                                                        className="wk-mf-hud__presets"
+                                                        role="group"
+                                                        aria-label="Parts preset"
+                                                    >
+                                                        {PARTS_OPTIONS.map((option) => (
+                                                            <button
+                                                                key={option.value}
+                                                                type="button"
+                                                                className="wk-mf-hud__preset"
+                                                                aria-pressed={
+                                                                    preset === option.value
+                                                                }
+                                                                onClick={() =>
+                                                                    choosePreset(option.value)
+                                                                }
+                                                            >
+                                                                {option.label}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        className="wk-mf-hud__parts"
+                                                        aria-expanded={partsOpen}
+                                                        aria-controls={sheetId}
+                                                        aria-label="Parts"
+                                                        onClick={() => setPartsOpen(!partsOpen)}
+                                                    >
+                                                        <SlidersGlyph />
+                                                        <span className="wk-mf-hud__parts-text">
+                                                            Parts
+                                                        </span>
+                                                    </button>
+                                                </div>
+                                            }
+                                            sheet={
+                                                partsOpen && (
+                                                    <section
+                                                        id={sheetId}
+                                                        className="wk-mf-sheet"
+                                                        aria-label="Parts shown"
+                                                        onKeyDown={(event) => {
+                                                            if (event.key === "Escape")
+                                                                setPartsOpen(false)
+                                                        }}
+                                                    >
+                                                        <header className="wk-mf-sheet__head">
+                                                            <span className="wk-mf-sheet__title">
+                                                                Parts shown
+                                                            </span>
+                                                            <button
+                                                                type="button"
+                                                                className="wk-mf-sheet__done"
+                                                                onClick={() => setPartsOpen(false)}
+                                                            >
+                                                                Done
+                                                            </button>
+                                                        </header>
+                                                        <p className="wk-mf-sheet__hint">
+                                                            Tap a part to show or hide it. The
+                                                            controller follows.
+                                                        </p>
+                                                        <div
+                                                            className="wk-mf__parts"
+                                                            role="group"
+                                                            aria-label="Parts"
+                                                        >
+                                                            {PART_SWITCHES.map(
+                                                                ({
+                                                                    part,
+                                                                    label: partLabel,
+                                                                    hint,
+                                                                }) => (
+                                                                    <button
+                                                                        key={part}
+                                                                        type="button"
+                                                                        className="wk-mf__part"
+                                                                        aria-pressed={parts[part]}
+                                                                        title={hint}
+                                                                        onClick={() =>
+                                                                            setPart(
+                                                                                part,
+                                                                                !parts[part]
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        {partLabel}
+                                                                    </button>
+                                                                )
+                                                            )}
+                                                        </div>
+                                                    </section>
+                                                )
+                                            }
+                                        />
+                                    </FacePartsProvider>
                                 </WidthFrame>
                             </ShellPanel>
                             <ShellPanel tab="state">
@@ -543,130 +759,163 @@ export function MainFaceWorkspace() {
                                         empty="Tap a row, swipe one, or open a row's menu."
                                     />
                                 </Panel>
+                                <Note>
+                                    This is the compact face from the Vault, in a list that scrolls
+                                    like a music library. Tap a row to start it; the universal
+                                    controller does the rest. Swipe a row right for Share and
+                                    tagging, or left for Add to a playlist and Delete (the playlists
+                                    screen isn&apos;t built yet, and Delete only lasts until the
+                                    page reloads). The bar over the list picks which parts show: the
+                                    Vault keeps them all, an SPP card drops the picture, menu and
+                                    year and plays from each row, and Parts lets you mix your own.
+                                    The controller always follows the rows.
+                                </Note>
                             </ShellPanel>
                         </>
                     }
                     controls={
-                        <>
-                            <ShellPanel tab="controls">
-                                <Panel title="Stage">
-                                    {/* A phone already shows the face at its own width. */}
-                                    <div className="wk-shell-wide-only">
-                                        <Segmented
-                                            label="Width"
-                                            value={widthParam}
-                                            options={STAGE_WIDTH_OPTIONS}
-                                            onChange={setWidth}
-                                        />
-                                    </div>
-                                    <SelectField
-                                        label="Tracks"
-                                        value={trackSetId}
-                                        options={TRACK_SET_OPTIONS}
-                                        onChange={setTrackSet}
-                                    />
-                                    <Segmented
-                                        label="List"
-                                        value={listLength}
-                                        options={LENGTH_OPTIONS}
-                                        onChange={setLength}
-                                    />
-                                    <Segmented
-                                        label="Picture"
-                                        value={rowArt}
-                                        options={ART_OPTIONS}
-                                        onChange={setArt}
-                                    />
-                                    <TextField
-                                        label="Release year"
-                                        value={yearText}
-                                        onChange={setYearText}
-                                    />
-                                    <Switch
-                                        label="Universal controller"
-                                        hint="Appears when you tap a row"
-                                        checked={controllerShown}
-                                        onChange={setControllerShown}
-                                    />
-                                </Panel>
-                                <Panel
-                                    title="Row menu"
-                                    hint="Each row keeps its action button, and the controller has the same one. The menu has its own space: Menu."
-                                >
-                                    <Segmented
-                                        label="Menu"
-                                        value={rowMenu}
-                                        options={[
-                                            { value: "vault", label: "Vault app's menu" },
-                                            { value: "canonical", label: "SAP canonical" },
-                                        ]}
-                                        onChange={setRowMenu}
-                                    />
-                                    <Switch
-                                        label="Studio Scout entitlement"
-                                        hint="Off routes Agents › Scout to the free Demo Scout"
-                                        checked={studioScout}
-                                        onChange={setStudioScout}
-                                    />
-                                </Panel>
-                                <Panel
-                                    title="Categories"
-                                    hint="A song's Vault category names its row at the end, and colors the playing row and the controller."
-                                >
-                                    <TextField label="Label" value={label} onChange={setLabel} />
-                                    <div className="wk-field__row">
-                                        <label className="wk-field__label" htmlFor={colorId}>
-                                            Color
-                                        </label>
-                                        <input
-                                            id={colorId}
-                                            type="color"
-                                            value={color}
-                                            onChange={(event) => setColor(event.target.value)}
-                                        />
-                                    </div>
-                                    <Button
-                                        onClick={register}
-                                        variant="primary"
-                                        disabled={!label.trim()}
+                        <ShellPanel tab="settings">
+                            {/* One section at a time, so each fits a phone screen. */}
+                            <div className="wk-mf-sections" role="tablist" aria-label="Settings">
+                                {SETTINGS_SECTIONS.map((item) => (
+                                    <button
+                                        key={item.id}
+                                        type="button"
+                                        role="tab"
+                                        id={`${sectionsId}-${item.id}`}
+                                        className="wk-mf-sections__tab"
+                                        aria-selected={section === item.id}
+                                        aria-controls={`${sectionsId}-panel`}
+                                        onClick={() => setSection(item.id)}
                                     >
-                                        Register category
-                                    </Button>
-                                    {registered.length > 0 && (
-                                        <ul
-                                            className="wk-chip-list"
-                                            aria-label="Categories registered here"
+                                        {item.label}
+                                    </button>
+                                ))}
+                            </div>
+                            <div
+                                className="wk-mf-section"
+                                role="tabpanel"
+                                id={`${sectionsId}-panel`}
+                                aria-labelledby={`${sectionsId}-${section}`}
+                            >
+                                {section === "songs" && (
+                                    <Panel title="Songs">
+                                        {/* A phone already shows the face at its own width. */}
+                                        <div className="wk-shell-wide-only">
+                                            <Segmented
+                                                label="Width"
+                                                value={widthParam}
+                                                options={STAGE_WIDTH_OPTIONS}
+                                                onChange={setWidth}
+                                            />
+                                        </div>
+                                        <SelectField
+                                            label="Song set"
+                                            value={trackSetId}
+                                            options={TRACK_SET_OPTIONS}
+                                            onChange={setTrackSet}
+                                        />
+                                        <Segmented
+                                            label="List"
+                                            value={listLength}
+                                            options={LENGTH_OPTIONS}
+                                            onChange={setLength}
+                                        />
+                                        <Segmented
+                                            label="Picture"
+                                            value={rowArt}
+                                            options={ART_OPTIONS}
+                                            onChange={setArt}
+                                        />
+                                        <TextField
+                                            label="Release year"
+                                            value={yearText}
+                                            onChange={setYearText}
+                                        />
+                                        <Switch
+                                            label="Universal controller"
+                                            hint="Shows when you tap a row"
+                                            checked={controllerShown}
+                                            onChange={setControllerShown}
+                                        />
+                                    </Panel>
+                                )}
+                                {section === "menu" && (
+                                    <Panel
+                                        title="Menu"
+                                        hint="The menu behind each row's action button. The controller opens the same one."
+                                    >
+                                        <Segmented
+                                            label="Menu"
+                                            value={rowMenu}
+                                            options={[
+                                                { value: "vault", label: "Vault app's" },
+                                                { value: "canonical", label: "SAP's own" },
+                                            ]}
+                                            onChange={setRowMenu}
+                                        />
+                                        <Switch
+                                            label="Studio Scout"
+                                            hint="Off sends Agents › Scout to the free Demo Scout"
+                                            checked={studioScout}
+                                            onChange={setStudioScout}
+                                        />
+                                    </Panel>
+                                )}
+                                {section === "words" && (
+                                    <Panel
+                                        title="Words"
+                                        hint="The word at the end of each row, in its own color."
+                                    >
+                                        <Segmented
+                                            label="Words"
+                                            value={words}
+                                            options={WORDS_OPTIONS}
+                                            onChange={setWords}
+                                        />
+                                        <TextField
+                                            label="New category"
+                                            value={label}
+                                            onChange={setLabel}
+                                        />
+                                        <div className="wk-field__row">
+                                            <label className="wk-field__label" htmlFor={colorId}>
+                                                Color
+                                            </label>
+                                            <input
+                                                id={colorId}
+                                                type="color"
+                                                value={color}
+                                                onChange={(event) => setColor(event.target.value)}
+                                            />
+                                        </div>
+                                        <Button
+                                            onClick={register}
+                                            variant="primary"
+                                            disabled={!label.trim()}
                                         >
-                                            {registered.map(([id, meta]) => (
-                                                <li key={id} className="wk-mf__chip">
-                                                    <span
-                                                        className="wk-dot"
-                                                        style={{ background: meta.color }}
-                                                    />
-                                                    {meta.label}
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    )}
-                                </Panel>
-                                <Note>
-                                    The base is the v4 Vault face (VaultRowPlayer), with the picture
-                                    square and flat row the Vault app gives it, and the release year
-                                    on its quiet line. The rows sit in the grid (FaceGrid): it
-                                    scrolls like a music library, and a row slides right for Share
-                                    and the shelf, or left for Add to a playlist and Delete. The
-                                    shelf turns tagging on (the boxes appear, with that row ticked)
-                                    and off again. A long swipe runs the option at the edge: Share,
-                                    or Add to a playlist. Playlists are not built yet, so the plus
-                                    opens the screen that will hold them, and Delete only takes the
-                                    row out of this page until it reloads. Play Next and Play Later
-                                    are in each row's menu. The long list repeats the set so there
-                                    is something to scroll; a blank release year hides that line. A
-                                    tap on a row starts the song, and the universal controller does
-                                    the rest. Registered categories last until this tab reloads.
-                                </Note>
-                            </ShellPanel>
-                        </>
+                                            Add category
+                                        </Button>
+                                        {registered.length > 0 && (
+                                            <ul
+                                                className="wk-chip-list"
+                                                aria-label="Categories added here"
+                                            >
+                                                {registered.map(([id, meta]) => (
+                                                    <li key={id} className="wk-mf__chip">
+                                                        <span
+                                                            className="wk-dot"
+                                                            style={{ background: meta.color }}
+                                                        />
+                                                        {meta.label}
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        )}
+                                    </Panel>
+                                )}
+                            </div>
+                        </ShellPanel>
                     }
                 />
             </MobileShell>
